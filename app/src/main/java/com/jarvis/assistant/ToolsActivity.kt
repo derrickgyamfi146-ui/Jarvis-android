@@ -119,6 +119,8 @@ class ToolsActivity : ComponentActivity() {
                                 Text("Optional Android permissions", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button(onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); record("Opened Accessibility settings") }, modifier = Modifier.fillMaxWidth()) { Text("ACCESSIBILITY SETTINGS") }
                                 Button(onClick = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); record("Opened notification access settings") }, modifier = Modifier.fillMaxWidth()) { Text("NOTIFICATION ACCESS SETTINGS") }
+                                Text("Notification event access: " + if (JarvisNotificationListener.connected) "Connected" else "Not connected", color = MaterialTheme.colorScheme.primary)
+                                Text("Jarvis stores only app identifiers and event times. It does not save notification message text.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button(onClick = { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); record("Opened battery settings") }, modifier = Modifier.fillMaxWidth()) { Text("BATTERY SETTINGS") }
                                 Spacer(Modifier.height(10.dp))
                                 Text("Phone navigation (requires Jarvis accessibility access)", color = MaterialTheme.colorScheme.onSurfaceVariant)
