@@ -12,6 +12,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.work.Data
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 
 class ToolsActivity : ComponentActivity() {
@@ -39,7 +43,7 @@ class ToolsActivity : ComponentActivity() {
                         Text("Actions happen only when you tap them.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Tasks", "Notes", "Apps", "Setup", "Log").forEach { name ->
+                            listOf("Tasks", "Notes", "Reminders", "Apps", "Setup", "Log").forEach { name ->
                                 FilterChip(selected = tab == name, onClick = { tab = name; entry = ""; items = loadList(if (name == "Notes") "notes" else "tasks") }, label = { Text(name) })
                             }
                         }
@@ -70,6 +74,29 @@ class ToolsActivity : ComponentActivity() {
                                         HorizontalDivider()
                                     }
                                 }
+                            }
+                            "Reminders" -> {
+                                var minutes by remember { mutableStateOf("10") }
+                                Text("Schedule a local reminder", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedTextField(value = entry, onValueChange = { entry = it }, modifier = Modifier.fillMaxWidth(), label = { Text("What should Jarvis remind you?") })
+                                OutlinedTextField(value = minutes, onValueChange = { minutes = it.filter { ch -> ch.isDigit() }.take(5) }, modifier = Modifier.fillMaxWidth(), label = { Text("Minutes from now (1–10080)") })
+                                Button(onClick = {
+                                    val message = entry.trim()
+                                    val delay = minutes.toLongOrNull()
+                                    if (message.isNotEmpty() && delay != null && delay in 1..10080) {
+                                        val data = Data.Builder().putString(ReminderWorker.KEY_MESSAGE, message).build()
+                                        val request = OneTimeWorkRequestBuilder<ReminderWorker>()
+                                            .setInputData(data)
+                                            .setInitialDelay(delay, TimeUnit.MINUTES)
+                                            .build()
+                                        WorkManager.getInstance(this@ToolsActivity).enqueue(request)
+                                        record("Scheduled reminder in " + delay + " minutes")
+                                        entry = ""
+                                    } else {
+                                        record("Reminder not scheduled: enter a message and 1–10080 minutes")
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("SCHEDULE REMINDER") }
+                                Text("Reminders run locally through Android WorkManager. Delivery time may vary slightly because Android manages background work.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             "Apps" -> {
                                 Text("Choose an app to open", color = MaterialTheme.colorScheme.onSurfaceVariant)
