@@ -193,11 +193,11 @@ class MainActivity : ComponentActivity() {
                     Text("Keys are encrypted on this device. Do not share them.")
                     OutlinedTextField(value = groq, onValueChange = { groq = it }, label = { Text("Groq API key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
                     OutlinedTextField(value = eleven, onValueChange = { eleven = it }, label = { Text("ElevenLabs API key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                    TextButton(onClick = { SecureStore.clear(this, "groq"); SecureStore.clear(this, "eleven"); groq = ""; eleven = "" }) { Text("CLEAR SAVED KEYS") }
+                    TextButton(onClick = { SecureStore.clear(this@MainActivity, "groq"); SecureStore.clear(this@MainActivity, "eleven"); groq = ""; eleven = "" }) { Text("CLEAR SAVED KEYS") }
                 }
             },
             confirmButton = { TextButton(onClick = {
-                SecureStore.save(this, "groq", groq); SecureStore.save(this, "eleven", eleven)
+                SecureStore.save(this@MainActivity, "groq", groq); SecureStore.save(this@MainActivity, "eleven", eleven)
                 showSettings = false; status = "API settings saved."
             }) { Text("SAVE") } },
             dismissButton = { TextButton(onClick = { showSettings = false }) { Text("CANCEL") } }
