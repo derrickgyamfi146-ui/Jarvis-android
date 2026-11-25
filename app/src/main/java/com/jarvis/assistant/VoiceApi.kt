@@ -34,7 +34,7 @@ class VoiceApi(context: Context) {
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", "You are Jarvis, a concise, polite British butler-style assistant. Address the user as sir. Be honest and safety-conscious. Ask before consequential actions."))
             .put(JSONObject().put("role", "user").put("content", prompt))
-        val data = JSONObject().put("model", "llama-3.3-70b-versatile").put("messages", messages).put("max_tokens", 500)
+        val data = JSONObject().put("model", "openai/gpt-oss-120b").put("messages", messages).put("max_tokens", 500)
         val req = Request.Builder().url("https://api.groq.com/openai/v1/chat/completions")
             .header("Authorization", "Bearer " + apiKey("groq"))
             .post(data.toString().toRequestBody("application/json".toMediaType())).build()
