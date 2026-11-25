@@ -31,13 +31,16 @@ object SecureStore {
         val packed = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
         context.getSharedPreferences(PREFS, 0).edit().putString(name, Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
     }
-    fun read(context: Context, name: String): String = try {
-        val raw = context.getSharedPreferences(PREFS, 0).getString(name, null) ?: return ""
-        val packed = Base64.decode(raw, Base64.NO_WRAP)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, packed.copyOfRange(0, 12)))
-        String(cipher.doFinal(packed.copyOfRange(12, packed.size)), Charsets.UTF_8)
-    } catch (_: Exception) { "" }
+    fun read(context: Context, name: String): String {
+        return try {
+            val raw = context.getSharedPreferences(PREFS, 0).getString(name, null) ?: return ""
+            val packed = Base64.decode(raw, Base64.NO_WRAP)
+            if (packed.size <= 12) return ""
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, packed.copyOfRange(0, 12)))
+            String(cipher.doFinal(packed.copyOfRange(12, packed.size)), Charsets.UTF_8)
+        } catch (_: Exception) { "" }
+    }
     fun clear(context: Context, name: String) {
         context.getSharedPreferences(PREFS, 0).edit().remove(name).apply()
     }
