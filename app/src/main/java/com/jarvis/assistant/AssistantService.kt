@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.IBinder
 
 class AssistantService : Service() {
+    @Suppress("DEPRECATION")
     override fun onCreate() {
         super.onCreate()
         val manager = getSystemService(NotificationManager::class.java)
@@ -16,7 +17,7 @@ class AssistantService : Service() {
             NotificationChannel("jarvis_status", "Jarvis status", NotificationManager.IMPORTANCE_LOW)
         )
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "jarvis_status")
-            else @Suppress("DEPRECATION") Notification.Builder(this)
+            else Notification.Builder(this)
         val notification = builder.setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Jarvis is ready")
             .setContentText("Voice chat starts only when you tap the microphone.")
