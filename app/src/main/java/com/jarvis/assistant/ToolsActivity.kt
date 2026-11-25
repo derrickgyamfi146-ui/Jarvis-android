@@ -93,6 +93,16 @@ class ToolsActivity : ComponentActivity() {
                                 Button(onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); record("Opened Accessibility settings") }, modifier = Modifier.fillMaxWidth()) { Text("ACCESSIBILITY SETTINGS") }
                                 Button(onClick = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); record("Opened notification access settings") }, modifier = Modifier.fillMaxWidth()) { Text("NOTIFICATION ACCESS SETTINGS") }
                                 Button(onClick = { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); record("Opened battery settings") }, modifier = Modifier.fillMaxWidth()) { Text("BATTERY SETTINGS") }
+                                Spacer(Modifier.height(10.dp))
+                                Text("Phone navigation (requires Jarvis accessibility access)", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Connection: " + if (PhoneControlService.isEnabled()) "Enabled" else "Not enabled", color = MaterialTheme.colorScheme.primary)
+                                Button(onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); record("Opened Accessibility settings for Jarvis") }, modifier = Modifier.fillMaxWidth()) { Text("ENABLE JARVIS PHONE CONTROL") }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(onClick = { val ok = PhoneControlService.goBack(); record(if (ok) "User requested Back navigation" else "Back navigation unavailable"); }, modifier = Modifier.weight(1f)) { Text("BACK") }
+                                    OutlinedButton(onClick = { val ok = PhoneControlService.goHome(); record(if (ok) "User requested Home navigation" else "Home navigation unavailable"); }, modifier = Modifier.weight(1f)) { Text("HOME") }
+                                }
+                                OutlinedButton(onClick = { val ok = PhoneControlService.openRecents(); record(if (ok) "User requested Recent Apps" else "Recent Apps unavailable") }, modifier = Modifier.fillMaxWidth()) { Text("RECENT APPS") }
+                                Text("Jarvis currently performs only navigation actions you tap here. It does not read screen contents, type into fields, or act in the background.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Only enable access you understand and want. Android may restrict background activity.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             else -> {
