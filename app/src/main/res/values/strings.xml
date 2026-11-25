@@ -1,0 +1,3 @@
+<resources>
+    <string name="jarvis_accessibility_description">Allows Jarvis to perform navigation actions only when you tap a control inside Jarvis. It does not read screen content or enter text.</string>
+</resources>
