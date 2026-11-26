@@ -108,7 +108,22 @@ class OfflineCommandEngine(private val context: Context) {
         else "Enable Jarvis phone control in Android Accessibility settings first."
     }
 
-    private fun openSystemSettings(action: String, label: String): String {\n        val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)\n        if (intent.resolveActivity(context.packageManager) == null) return "$label is unavailable on this device."\n        context.startActivity(intent)\n        return "Opening $label. Confirm any changes in Android settings."\n    }\n\n    private fun openAlarm(): String {\n        val intent = Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)\n        if (intent.resolveActivity(context.packageManager) == null) return "No clock app is available."\n        context.startActivity(intent)\n        return "Opening your clock app. Set or confirm the alarm there."\n    }\n\n    private fun openApp(name: String): String {
+    private fun openSystemSettings(action: String, label: String): String {
+        val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (intent.resolveActivity(context.packageManager) == null) return "$label is unavailable on this device."
+        context.startActivity(intent)
+        return "Opening $label. Confirm any changes in Android settings."
+    }
+
+    private fun openAlarm(): String {
+        val intent = Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (intent.resolveActivity(context.packageManager) == null) return "No clock app is available."
+        context.startActivity(intent)
+        return "Opening your clock app. Set or confirm the alarm there."
+    }
+
+    private fun openApp(name: String): String {
         if (name.isBlank()) return "Tell me which app to open."
         @Suppress("DEPRECATION")
         val apps = context.packageManager.getInstalledApplications(0)
