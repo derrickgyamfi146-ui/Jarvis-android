@@ -29,6 +29,8 @@ class OfflineAssistantActivity : ComponentActivity() {
             )) {
                 var command by remember { mutableStateOf("") }
                 var pendingCommand by remember { mutableStateOf("") }
+                var response by remember { mutableStateOf("Offline mode is ready. No API key or internet connection is used.") }
+                var history by remember { mutableStateOf(listOf("JARVIS: Offline command engine ready.")) }
                 val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                     if (granted && pendingCommand.isNotBlank()) {
                         response = engine.execute(pendingCommand)
@@ -36,8 +38,6 @@ class OfflineAssistantActivity : ComponentActivity() {
                     } else if (!granted) response = "Camera permission was not granted; flashlight control is unavailable."
                     pendingCommand = ""
                 }
-                var response by remember { mutableStateOf("Offline mode is ready. No API key or internet connection is used.") }
-                var history by remember { mutableStateOf(listOf("JARVIS: Offline command engine ready.")) }
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF07111B)) {
                     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("J.A.R.V.I.S. / OFFLINE", style = MaterialTheme.typography.headlineSmall, color = Color(0xFF00E5FF))
