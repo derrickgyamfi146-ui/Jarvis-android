@@ -43,6 +43,15 @@ class OfflineAssistantActivity : ComponentActivity() {
                 var response by remember { mutableStateOf("Offline mode is ready. No API key or internet connection is used.") }
                 var history by remember { mutableStateOf(listOf("JARVIS: Offline command engine ready.")) }
 
+                val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                    if (granted && pendingCommand.isNotBlank()) {
+                        val result = engine.execute(pendingCommand)
+                        response = result
+                        history = (history + "YOU: $pendingCommand" + "JARVIS: $result").takeLast(40)
+                    } else if (!granted) response = "Camera permission was not granted; flashlight control is unavailable."
+                    pendingCommand = ""
+                }
+
                 fun runCommand(input: String) {
                     if (input.isBlank()) return
                     if ((input.lowercase().contains("torch on") || input.lowercase().contains("torch off") || input.lowercase().contains("flashlight")) &&
@@ -54,15 +63,6 @@ class OfflineAssistantActivity : ComponentActivity() {
                         response = result
                         history = (history + "YOU: $input" + "JARVIS: $result").takeLast(40)
                     }
-                }
-
-                val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-                    if (granted && pendingCommand.isNotBlank()) {
-                        val result = engine.execute(pendingCommand)
-                        response = result
-                        history = (history + "YOU: $pendingCommand" + "JARVIS: $result").takeLast(40)
-                    } else if (!granted) response = "Camera permission was not granted; flashlight control is unavailable."
-                    pendingCommand = ""
                 }
 
                 val voiceInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
