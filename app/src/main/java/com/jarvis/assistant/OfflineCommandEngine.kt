@@ -24,7 +24,7 @@ class OfflineCommandEngine(private val context: Context) {
         return try {
             when {
                 text == "help" || text == "what can you do" ->
-                    "Offline commands: open [app], time, date, battery, volume up, volume down, mute, torch on, torch off, remember [text], recall memory, clear memory, home, back."
+                    "Offline commands: open [app], open settings, wifi settings, bluetooth settings, display settings, sound settings, alarm, time, date, battery, volume up, volume down, mute, torch on, torch off, remember [text], recall memory, clear memory, home, back."
                 text == "time" || text.contains("what time") ->
                     "The time is " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
                 text == "date" || text.contains("today's date") || text.contains("what date") ->
