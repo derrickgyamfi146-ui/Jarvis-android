@@ -25,11 +25,11 @@ Open JARVIS and tap **OFFLINE JARVIS (NO INTERNET)**. Try:
 - `open YouTube` (use the installed app's displayed name)
 - `remember I prefer concise answers`
 - `recall memory` / `clear memory`
-- `home` / `back` (requires enabling Jarvis phone control in Android Accessibility settings)
+- `home` / `back` (requires enabling Jarvis phone control in Android Accessibility settings)\n- Tap **SPEAK A COMMAND** to dictate a command using the speech-recognition service installed on Android. Whether recognition works without internet depends on that service and its downloaded language packs.\n- Tap **READ RESPONSE ALOUD** to use Android's installed text-to-speech engine.
 
 ## Important scope and limitations
 
-The offline command mode is a deterministic local command engine, **not yet a local generative LLM**. The current voice chat remains cloud-dependent and requires API keys and internet. Offline speech-to-text, a bundled GGUF model (llama.cpp), fully offline voice output, and natural-language tool planning are not yet integrated. No always-listening microphone is claimed.
+The offline command mode is a deterministic local command engine, **not yet a local generative LLM**. The current voice chat remains cloud-dependent and requires API keys and internet. A local generative LLM, a guaranteed offline speech recognizer, and natural-language tool planning are not yet integrated. Android text-to-speech is used for spoken replies, but voice availability and language depend on the device's installed TTS engine. No always-listening microphone is claimed.
 
 Android controls are limited by OS permissions and user consent. The app does not obtain root access, silently grant protected permissions, or bypass Android security. Android 12 restricts starting foreground services from the background, especially for microphone use.
 
