@@ -1,6 +1,11 @@
 package com.jarvis.assistant
 
 import android.os.Bundle
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -23,6 +28,14 @@ class OfflineAssistantActivity : ComponentActivity() {
                 surface = Color(0xFF102331)
             )) {
                 var command by remember { mutableStateOf("") }
+                var pendingCommand by remember { mutableStateOf("") }
+                val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                    if (granted && pendingCommand.isNotBlank()) {
+                        response = engine.execute(pendingCommand)
+                        history = (history + "YOU: $pendingCommand" + "JARVIS: $response").takeLast(40)
+                    } else if (!granted) response = "Camera permission was not granted; flashlight control is unavailable."
+                    pendingCommand = ""
+                }
                 var response by remember { mutableStateOf("Offline mode is ready. No API key or internet connection is used.") }
                 var history by remember { mutableStateOf(listOf("JARVIS: Offline command engine ready.")) }
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF07111B)) {
@@ -40,9 +53,14 @@ class OfflineAssistantActivity : ComponentActivity() {
                         Button(
                             onClick = {
                                 val input = command
-                                val result = engine.execute(input)
-                                response = result
-                                history = (history + "YOU: $input" + "JARVIS: $result").takeLast(40)
+                                if ((input.lowercase().contains("torch on") || input.lowercase().contains("torch off") || input.lowercase().contains("flashlight")) && ContextCompat.checkSelfPermission(this@OfflineAssistantActivity, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                                    pendingCommand = input
+                                    cameraPermission.launch(Manifest.permission.CAMERA)
+                                } else {
+                                    val result = engine.execute(input)
+                                    response = result
+                                    history = (history + "YOU: $input" + "JARVIS: $result").takeLast(40)
+                                }
                                 command = ""
                             },
                             modifier = Modifier.fillMaxWidth()
