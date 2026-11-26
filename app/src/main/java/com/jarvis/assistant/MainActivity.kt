@@ -179,6 +179,7 @@ class MainActivity : ComponentActivity() {
                         status = "Status notification active. Microphone remains off until tapped."
                     }, modifier = Modifier.fillMaxWidth()) { Text("START STATUS SERVICE") }
                     OutlinedButton(onClick = { startActivity(Intent(this@MainActivity, ToolsActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) { Text("OPEN CONTROL CENTRE") }
+                    OutlinedButton(onClick = { startActivity(Intent(this@MainActivity, OfflineAssistantActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) { Text("OFFLINE JARVIS (NO INTERNET)") }
                     TextButton(onClick = { stopService(Intent(this@MainActivity, AssistantService::class.java)); status = "Status service stopped." }) {
                         Text("STOP SERVICE", color = Color.LightGray)
                     }
