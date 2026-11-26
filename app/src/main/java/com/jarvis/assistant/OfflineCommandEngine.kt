@@ -41,6 +41,12 @@ class OfflineCommandEngine(private val context: Context) {
                 text == "clear memory" -> clearMemory()
                 text == "home" || text == "go home" -> navigation(true)
                 text == "back" || text == "go back" -> navigation(false)
+                text == "wifi settings" || text == "open wifi settings" -> openSystemSettings(Settings.ACTION_WIFI_SETTINGS, "Wi-Fi settings")
+                text == "bluetooth settings" || text == "open bluetooth settings" -> openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth settings")
+                text == "open settings" || text == "phone settings" -> openSystemSettings(Settings.ACTION_SETTINGS, "Android settings")
+                text == "display settings" -> openSystemSettings(Settings.ACTION_DISPLAY_SETTINGS, "Display settings")
+                text == "sound settings" -> openSystemSettings(Settings.ACTION_SOUND_SETTINGS, "Sound settings")
+                text == "alarm" || text == "set alarm" -> openAlarm()
                 text.startsWith("open ") -> openApp(input.substringAfter(" ", "").trim())
                 else -> "I am in offline command mode. I cannot answer that freely yet. Type 'help' to see commands I can execute without internet."
             }
@@ -102,7 +108,7 @@ class OfflineCommandEngine(private val context: Context) {
         else "Enable Jarvis phone control in Android Accessibility settings first."
     }
 
-    private fun openApp(name: String): String {
+    private fun openSystemSettings(action: String, label: String): String {\n        val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)\n        if (intent.resolveActivity(context.packageManager) == null) return "$label is unavailable on this device."\n        context.startActivity(intent)\n        return "Opening $label. Confirm any changes in Android settings."\n    }\n\n    private fun openAlarm(): String {\n        val intent = Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)\n        if (intent.resolveActivity(context.packageManager) == null) return "No clock app is available."\n        context.startActivity(intent)\n        return "Opening your clock app. Set or confirm the alarm there."\n    }\n\n    private fun openApp(name: String): String {
         if (name.isBlank()) return "Tell me which app to open."
         @Suppress("DEPRECATION")
         val apps = context.packageManager.getInstalledApplications(0)
