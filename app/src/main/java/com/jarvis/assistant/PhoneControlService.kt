@@ -107,7 +107,7 @@ class PhoneControlService : AccessibilityService() {
             }
             val dm = DisplayMetrics()
             @Suppress("DEPRECATION")
-            (s.getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getMetrics(dm)
+            (s.getSystemService(android.content.Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getMetrics(dm)
             val x = dm.widthPixels * .5f
             val startY = if (direction.equals("up", true)) dm.heightPixels * .25f else dm.heightPixels * .75f
             val endY = if (direction.equals("up", true)) dm.heightPixels * .75f else dm.heightPixels * .25f

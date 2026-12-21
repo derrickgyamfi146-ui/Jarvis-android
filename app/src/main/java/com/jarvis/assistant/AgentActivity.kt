@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.work.Data
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,6 +37,7 @@ private data class AgentLine(val role: String, val text: String)
 
 class AgentActivity : ComponentActivity() {
     private val http = OkHttpClient.Builder().callTimeout(75, TimeUnit.SECONDS).build()
+    private var taskJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -98,7 +100,7 @@ class AgentActivity : ComponentActivity() {
             draft = ""
             lines = lines + AgentLine("YOU", command)
             busy = true; status = "Preparing task…"
-            scope.launch {
+            taskJob = scope.launch {
                 try {
                     val screen = if (screenConsent) PhoneControlService.readScreenText()
                         else "Screen sharing is disabled. Do not assume screen contents."
@@ -153,7 +155,7 @@ class AgentActivity : ComponentActivity() {
                         OutlinedButton(onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, modifier = Modifier.weight(1f)) { Text("ENABLE PHONE CONTROL") }
                         Button(onClick = { sendCommand() }, enabled = !busy && draft.isNotBlank(), modifier = Modifier.weight(1f)) { Text(if (busy) "WORKING…" else "RUN") }
                     }
-                    OutlinedButton(onClick = { pendingAction = null; pendingRest = emptyList(); busy = false; status = "Stopped by you." }, modifier = Modifier.fillMaxWidth()) { Text("STOP AGENT") }
+                    OutlinedButton(onClick = { taskJob?.cancel(); taskJob = null; pendingAction = null; pendingRest = emptyList(); busy = false; status = "Stopped by you." }, modifier = Modifier.fillMaxWidth()) { Text("STOP AGENT") }
                 }
             }
         }
