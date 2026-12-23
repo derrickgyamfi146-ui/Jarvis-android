@@ -137,7 +137,19 @@ object Agent {
     }
 
     fun post(role: Role, text: String, detail: String = "") {
-        val m = ChatMsg(ids.incrementAndGet(), role, text, detail)
+        val technical = role == Role.ERROR && (
+            text.startsWith("ERROR:", true) || text.contains("matches)") ||
+            text.contains("AccessibilityNodeInfo", true) || text.contains("Exception", true) ||
+            text.contains("HTTP ", true) || text.contains("screen changed", true)
+        )
+        val friendly = if (!technical) text else when {
+            text.contains("matches)", true) || text.contains("contact", true) -> "I couldn't open that chat. Please check the contact and try again."
+            text.contains("screen changed", true) -> "The screen changed before I could tap. I'll need to check it again."
+            text.contains("permission", true) || text.contains("not permitted", true) -> "I don't have the permission needed for that action."
+            text.contains("no app named", true) -> "I couldn't find that app."
+            else -> "I couldn't complete that action."
+        }
+        val m = ChatMsg(ids.incrementAndGet(), role, friendly, if (technical) text.take(500) else detail)
         messages.update { it + m }
         persist()
     }

@@ -217,6 +217,7 @@ fun ChatScreen(onSettings: () -> Unit) {
     var input by remember { mutableStateOf("") }
     var attachment by remember { mutableStateOf<AgentAttachment?>(null) }
     var attachmentNotice by remember { mutableStateOf("") }
+    var showAttachmentOptions by remember { mutableStateOf(false) }
     var attachmentPreview by remember { mutableStateOf<Bitmap?>(null) }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -365,8 +366,7 @@ fun ChatScreen(onSettings: () -> Unit) {
                         Text(attachmentNotice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                     }
                     Row(verticalAlignment = Alignment.Bottom) {
-                    IconButton(enabled = !running, onClick = { attachmentPicker.launch(arrayOf("*/*")) }) { Icon(Icons.Filled.AttachFile, "Attach photo, video, audio or document") }
-                    IconButton(enabled = !running, onClick = { cameraPicker.launch(null) }) { Icon(Icons.Filled.PhotoCamera, "Take photo") }
+                    IconButton(enabled = !running, onClick = { showAttachmentOptions = true }) { Icon(Icons.Filled.AttachFile, "Attach file or take photo") }
                     Column(Modifier.weight(1f)) {
                         OutlinedTextField(
                             value = input,
@@ -452,6 +452,19 @@ fun ChatScreen(onSettings: () -> Unit) {
                 ) { items(msgs, key = { it.id }) { MsgRow(it) } }
             }
         }
+    }
+    if (showAttachmentOptions) {
+        AlertDialog(
+            onDismissRequest = { showAttachmentOptions = false },
+            title = { Text("Add to message") },
+            text = { Text("Choose a file or take a new photo.") },
+            confirmButton = {
+                TextButton(onClick = { showAttachmentOptions = false; attachmentPicker.launch(arrayOf("*/*")) }) { Text("Choose file") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAttachmentOptions = false; cameraPicker.launch(null) }) { Text("Camera") }
+            },
+        )
     }
     if (confirmClear) {
         AlertDialog(
@@ -564,10 +577,19 @@ fun MsgRow(m: ChatMsg) {
             }
         }
         Role.ERROR -> Surface(color = cs.errorContainer, contentColor = cs.onErrorContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(12.dp)) {
+            var showDetails by remember(m.id) { mutableStateOf(false) }
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
                 Icon(Icons.Filled.Error, null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
-                Text(m.text)
+                Column(Modifier.weight(1f)) {
+                    Text(m.text)
+                    if (m.detail.isNotBlank()) {
+                        TextButton(onClick = { showDetails = !showDetails }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                            Text(if (showDetails) "Hide details" else "Details")
+                        }
+                        if (showDetails) Text(m.detail, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                    }
+                }
             }
         }
         Role.INFO -> Text(
@@ -789,7 +811,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             val notificationGranted = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             val appDetails = { openAppPermissionSettings(ctx) }
             PermissionStatusRow("Accessibility", "Lets the agent read visible controls and tap or type in apps.", AgentService.isAccessibilityEnabled(ctx)) { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-            PermissionStatusRow("Display over other apps", "Allows the floating Stop control and activity indicator to appear above other apps.", Settings.canDrawOverlays(ctx)) { ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName))) }
+            PermissionStatusRow("Display over other apps", "Optional Android overlay access for apps that use standard system overlays. Phone Agent's accessibility-layer Stop control does not require this permission.", Settings.canDrawOverlays(ctx)) { ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName))) }
             PermissionStatusRow("Microphone", "Used when you press the microphone button or enable voice features.", ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED, appDetails)
             PermissionStatusRow("Camera", "Allows the app to capture a photo when you use the camera button.", ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED, appDetails)
             PermissionStatusRow("Photos, videos and audio", "Allows access to media on Android versions that require media permissions.", mediaGranted, appDetails)
