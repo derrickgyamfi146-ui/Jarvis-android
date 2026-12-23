@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: phone-agent-main
@@ -14,65 +14,76 @@ concurrency:
 
 jobs:
   build:
-    if: ${{ !contains(github.event.head_commit.message, 'Install Phone Agent source after successful build') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Install Android SDK packages
-        run: |
-          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKM" --licenses >/dev/null || true
-          "$SDKM" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-      - name: Extract and locate Android project
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Validate Android project and toolchain
         shell: bash
         run: |
           set -euo pipefail
-          test -f PhoneAgnt.zip
-          mkdir extracted
-          unzip -q PhoneAgnt.zip -d extracted
-          SETTINGS="$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
-          test -n "$SETTINGS" || { echo "No Gradle settings file found in PhoneAgnt.zip"; find extracted -maxdepth 3 -type f | head -100; exit 1; }
-          PROJECT_DIR="$(dirname "$SETTINGS")"
-          test -f "$PROJECT_DIR/app/build.gradle" -o -f "$PROJECT_DIR/app/build.gradle.kts"
-          test -d "$PROJECT_DIR/app/src"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Android project located at $PROJECT_DIR"
+          test -f PhoneAgent/settings.gradle.kts
+          test -f PhoneAgent/app/build.gradle.kts
+          test -d PhoneAgent/app/src/main
+          java -version
+          gradle --version
+          sdkmanager --version
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - name: Run unit tests
-        run: gradle -p "$PROJECT_DIR" testDebugUnitTest --no-daemon --stacktrace
+        run: gradle -p PhoneAgent testDebugUnitTest --no-daemon --stacktrace
+      - name: Run Android lint
+        run: gradle -p PhoneAgent lintDebug --no-daemon --stacktrace
+      - name: Configure optional release signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${KEYSTORE_BASE64:-}" && -n "${KEYSTORE_PASSWORD:-}" && -n "${KEY_ALIAS:-}" && -n "${KEY_PASSWORD:-}" ]]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/phoneagent-release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/phoneagent-release.jks" >> "$GITHUB_ENV"
+            echo "RELEASE_SIGNING=true" >> "$GITHUB_ENV"
+          else
+            echo "RELEASE_SIGNING=false" >> "$GITHUB_ENV"
+          fi
       - name: Build debug APK
-        run: gradle -p "$PROJECT_DIR" assembleDebug --no-daemon --stacktrace
+        run: gradle -p PhoneAgent assembleDebug --no-daemon --stacktrace
+      - name: Build signed release APK
+        if: ${{ env.RELEASE_SIGNING == 'true' }}
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle -p PhoneAgent assembleRelease --no-daemon --stacktrace
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: Phone-Agent-debug-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          path: PhoneAgent/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-      - name: Replace old repository source after successful build
-        shell: bash
-        run: |
-          set -euo pipefail
-          cp -a "$PROJECT_DIR" /tmp/PhoneAgent-source
-          if [ -f make-keystore.sh ]; then cp -f make-keystore.sh /tmp/PhoneAgent-source/make-keystore.sh; fi
-          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
-          cp -a /tmp/PhoneAgent-source/. .
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if ! git diff --cached --quiet; then
-            git commit -m "Install Phone Agent source after successful build"
-            git push origin HEAD:main
-          fi
+      - name: Upload signed release APK
+        if: ${{ env.RELEASE_SIGNING == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Phone-Agent-release-APK
+          path: PhoneAgent/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
