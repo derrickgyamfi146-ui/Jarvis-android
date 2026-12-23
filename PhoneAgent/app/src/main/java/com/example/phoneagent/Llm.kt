@@ -131,8 +131,15 @@ object Llm {
                     JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$imageB64"))
                 )
             }
+            val openRouterFree = base.contains("openrouter.ai", ignoreCase = true) && Store.model.trim() == "openrouter/free"
             val body = JSONObject()
-                .put("model", Store.model.trim())
+                .put(
+                    if (openRouterFree) "models" else "model",
+                    if (openRouterFree) JSONArray()
+                        .put("openrouter/free")
+                        .put("nvidia/nemotron-3.5-super-vl:free")
+                    else Store.model.trim()
+                )
                 .put(
                     "messages",
                     JSONArray()
