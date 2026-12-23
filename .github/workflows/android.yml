@@ -1,27 +1,87 @@
-name: Build Jarvis APK
+name: Build and install Phone Agent source
+
 on:
-  workflow_dispatch:
   push:
-    branches: [ "main" ]
+    branches: [main]
+    paths:
+      - 'PhoneAgnt.zip'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: phone-agent-main
+  cancel-in-progress: true
+
 jobs:
-  build:
+  build-and-replace:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.11.1"
+          gradle-version: '8.9'
+
+      - name: Install Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses >/dev/null || true
+          "$SDKM" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Extract and validate uploaded project
+        run: |
+          unzip -q PhoneAgnt.zip
+          test -f PhoneAgent/settings.gradle.kts
+          test -f PhoneAgent/app/build.gradle.kts
+          test -d PhoneAgent/app/src
+
+      - name: Run unit tests
+        working-directory: PhoneAgent
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
+
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
-      - uses: actions/upload-artifact@v4
+        working-directory: PhoneAgent
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Preserve build output
+        run: cp -a PhoneAgent /tmp/PhoneAgent-built
+
+      - name: Publish debug APK artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: Jarvis-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: Phone-Agent-debug-APK
+          path: /tmp/PhoneAgent-built/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Replace old repository source with uploaded project
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp -a PhoneAgent /tmp/PhoneAgent-source
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
+          cp -a /tmp/PhoneAgent-source/. .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Replace repository with uploaded Phone Agent project"
+            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            git push origin HEAD:main
+          else
+            echo "No source changes to commit."
+          fi
