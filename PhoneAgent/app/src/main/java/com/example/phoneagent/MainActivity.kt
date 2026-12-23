@@ -577,6 +577,27 @@ fun MsgRow(m: ChatMsg) {
     }
 }
 
+@Composable
+private fun PermissionStatusRow(title: String, description: String, enabled: Boolean, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.width(8.dp))
+                Text(if (enabled) "ON" else "OFF", color = if (enabled) Color(0xFF23866B) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            }
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = onOpen) { Text(if (enabled) "Settings" else "Enable") }
+    }
+    HorizontalDivider()
+}
+
+private fun openAppPermissionSettings(ctx: android.content.Context) {
+    try { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName))) }
+    catch (_: Exception) { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+}
+
 // ---------------------------------------------------------------- settings
 
 @Composable
@@ -755,8 +776,26 @@ fun SettingsScreen(onBack: () -> Unit) {
             MemorySection()
             DiagnosticsSection()
             DataSection { key = "" }
-            SectionTitle("Permissions")
-            OutlinedButton(onClick = { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Accessibility settings") }
+            SectionTitle("Permissions and setup")
+            Text("Phone Agent uses these Android permissions only for the features described below. Tap Enable to open the relevant Android settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LaunchedEffect(Unit) {
+                while (true) { delay(1200); AgentService.refreshStatus(ctx) }
+            }
+            val mediaGranted = if (Build.VERSION.SDK_INT >= 33) {
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+            } else ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+            val notificationGranted = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            val appDetails = { openAppPermissionSettings(ctx) }
+            PermissionStatusRow("Accessibility", "Lets the agent read visible controls and tap or type in apps.", AgentService.isAccessibilityEnabled(ctx)) { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            PermissionStatusRow("Display over other apps", "Allows the floating Stop control and activity indicator to appear above other apps.", Settings.canDrawOverlays(ctx)) { ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName))) }
+            PermissionStatusRow("Microphone", "Used when you press the microphone button or enable voice features.", ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED, appDetails)
+            PermissionStatusRow("Camera", "Allows the app to capture a photo when you use the camera button.", ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED, appDetails)
+            PermissionStatusRow("Photos, videos and audio", "Allows access to media on Android versions that require media permissions.", mediaGranted, appDetails)
+            PermissionStatusRow("Notifications", "Allows visible task and listening notifications.", notificationGranted, appDetails)
+            PermissionStatusRow("Contacts", "Allows contact lookup when a feature needs the address book.", ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED, appDetails)
+            PermissionStatusRow("Phone", "Allows direct calls when you explicitly ask the agent to call.", ContextCompat.checkSelfPermission(ctx, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED, appDetails)
             Spacer(Modifier.height(16.dp))
             Text(
                 "Privacy: Phone Agent sends screen text only after you enable sharing for the selected endpoint. Screenshots are a separate optional setting and are off by default. Password fields are blocked. Disable screen sharing here to stop new tasks from sending screen content.",
