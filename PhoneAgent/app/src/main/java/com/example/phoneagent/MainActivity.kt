@@ -206,12 +206,14 @@ fun ChatScreen(onSettings: () -> Unit) {
                 ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (_: Exception) {}
             try {
-                val picked = readAgentAttachment(ctx, uri)
+                val rawPicked = readAgentAttachment(ctx, uri)
+                val selected = Store.savedModelOptions().firstOrNull { it.id == Store.model }
+                val supportsImages = selected?.images ?: Store.model.contains("gemini", true)
+                val picked = if (rawPicked.imageB64 != null && !supportsImages) rawPicked.copy(imageB64 = null) else rawPicked
                 attachment = picked
                 Store.pendingAttachmentUri = picked.uri
                 Store.pendingAttachmentMime = picked.mime
                 Store.pendingAttachmentName = picked.name
-                val selected = Store.savedModelOptions().firstOrNull { it.id == Store.model }
                 attachmentNotice = when {
                     picked.imageB64 != null && selected?.images == false -> "This model does not advertise image input. The photo will not be sent to the AI, but can be shared to WhatsApp."
                     picked.imageB64 != null -> "Image preview attached. It will be sent with your next message."
@@ -224,13 +226,15 @@ fun ChatScreen(onSettings: () -> Unit) {
     val cameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         if (bitmap != null) {
             try {
-                val picked = saveCameraImage(ctx, bitmap)
+                val rawPicked = saveCameraImage(ctx, bitmap)
+                val selected = Store.savedModelOptions().firstOrNull { it.id == Store.model }
+                val supportsImages = selected?.images ?: Store.model.contains("gemini", true)
+                val picked = if (!supportsImages) rawPicked.copy(imageB64 = null) else rawPicked
                 attachment = picked
                 Store.pendingAttachmentUri = picked.uri
                 Store.pendingAttachmentMime = picked.mime
                 Store.pendingAttachmentName = picked.name
-                val selected = Store.savedModelOptions().firstOrNull { it.id == Store.model }
-                attachmentNotice = if (selected?.images == false) "The selected model does not advertise image input. This photo can still be shared to WhatsApp." else "Camera photo attached. It will be sent with your next message."
+                attachmentNotice = if (picked.imageB64 == null) "The selected model does not advertise image input. This photo can still be shared to WhatsApp." else "Camera photo attached. It will be sent with your next message."
             } catch (e: Exception) { attachmentNotice = e.message ?: "Could not attach camera photo." }
         }
     }
