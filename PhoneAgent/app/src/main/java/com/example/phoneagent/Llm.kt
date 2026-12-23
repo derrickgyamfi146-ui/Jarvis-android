@@ -29,6 +29,7 @@ class LlmException(
     msg: String,
     val retryable: Boolean = false,
     val retryAfterMs: Long? = null,
+    val httpCode: Int? = null,
 ) : Exception(msg)
 
 object Llm {
@@ -48,6 +49,15 @@ Return a single JSON action object when the phone-control loop requests an actio
     private val JSON_TYPE = "application/json".toMediaType()
     private val RETRY_CODES = setOf(408, 429, 500, 502, 503, 524, 529)
     private val RETRY_DELAYS_MS = longArrayOf(2_000L, 5_000L, 10_000L)
+
+    private fun backupModel(): String? {
+        val host = Store.baseUrl.trim().toHttpUrlOrNull()?.host.orEmpty()
+        return when {
+            host.contains("openrouter.ai", true) && Store.model.trim() != "google/gemini-2.5-flash:free" -> "google/gemini-2.5-flash:free"
+            host == "generativelanguage.googleapis.com" && Store.model.trim() != "gemini-2.5-flash" -> "gemini-2.5-flash"
+            else -> null
+        }
+    }
 
     fun isOnline(): Boolean = try {
         val cm = Store.appContext.getSystemService(ConnectivityManager::class.java)
@@ -90,6 +100,25 @@ Return a single JSON action object when the phone-control loop requests an actio
                 try {
                     return@withTimeoutOrNull once(requestSystem, user, imageB64, jsonMode)
                 } catch (e: LlmException) {
+                    if (e.httpCode == 503 || e.httpCode == 529) {
+                        if (retry < RETRY_DELAYS_MS.size) {
+                            val wait = e.retryAfterMs ?: RETRY_DELAYS_MS[retry]
+                            Diag.log("AI busy; retry ${retry + 1}/3 in ${wait}ms")
+                            delay(wait.coerceAtLeast(250L))
+                            retry++
+                            continue
+                        }
+                        val backup = backupModel()
+                        if (backup != null) {
+                            Diag.log("Primary model unavailable; trying backup model=$backup")
+                            try {
+                                return@withTimeoutOrNull once(requestSystem, user, imageB64, jsonMode, backup)
+                            } catch (backupError: Exception) {
+                                Diag.log("Backup model failed: ${backupError.javaClass.simpleName}")
+                            }
+                        }
+                        throw LlmException("The AI is busy, try again shortly.")
+                    }
                     if (!e.retryable || retry >= RETRY_DELAYS_MS.size) throw e
                     val wait = e.retryAfterMs ?: RETRY_DELAYS_MS[retry]
                     Diag.log("Transient AI HTTP failure; retry ${retry + 1}/3 in ${wait}ms")
@@ -99,7 +128,7 @@ Return a single JSON action object when the phone-control loop requests an actio
             }
             @Suppress("UNREACHABLE_CODE")
             ""
-        } ?: throw LlmException("The AI provider did not answer within 150 seconds. Check your connection or try another model.")
+        } ?: throw LlmException("The AI is busy, try again shortly.")
     }
 
     private fun retryAfterMs(value: String?): Long? {
@@ -111,7 +140,7 @@ Return a single JSON action object when the phone-control loop requests an actio
         } catch (_: Exception) { null }
     }
 
-    private suspend fun once(system: String, user: String, imageB64: String?, jsonMode: Boolean): String {
+    private suspend fun once(system: String, user: String, imageB64: String?, jsonMode: Boolean, modelOverride: String = Store.model.trim()): String {
         val base = Store.baseUrl.trim().trimEnd('/')
         val anthropic = Store.protocol == Protocol.ANTHROPIC
         val req: Request
@@ -126,7 +155,7 @@ Return a single JSON action object when the phone-control loop requests an actio
             }
             content.put(JSONObject().put("type", "text").put("text", user))
             val body = JSONObject()
-                .put("model", Store.model.trim())
+                .put("model", modelOverride)
                 .put("max_tokens", 1024)
                 .put("system", system)
                 .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
@@ -143,14 +172,14 @@ Return a single JSON action object when the phone-control loop requests an actio
                     JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$imageB64"))
                 )
             }
-            val openRouterFree = base.contains("openrouter.ai", ignoreCase = true) && Store.model.trim() == "openrouter/free"
+            val openRouterFree = base.contains("openrouter.ai", ignoreCase = true) && modelOverride == "openrouter/free"
             val body = JSONObject()
                 .put(
                     if (openRouterFree) "models" else "model",
                     if (openRouterFree) JSONArray()
                         .put("openrouter/free")
                         .put("nvidia/nemotron-3.5-super-vl:free")
-                    else Store.model.trim()
+                    else modelOverride
                 )
                 .put(
                     "messages",
@@ -158,10 +187,8 @@ Return a single JSON action object when the phone-control loop requests an actio
                         .put(JSONObject().put("role", "system").put("content", system))
                         .put(JSONObject().put("role", "user").put("content", content))
                 )
-            // Let the OpenRouter free router choose a provider that supports JSON responses.
-            if (jsonMode && base.contains("openrouter.ai", ignoreCase = true)) {
-                body.put("response_format", JSONObject().put("type", "json_object"))
-            }
+            // JSON mode is supported by Gemini's OpenAI-compatible endpoint and OpenRouter.
+            if (jsonMode) body.put("response_format", JSONObject().put("type", "json_object"))
             val b = Request.Builder().url("$base/chat/completions")
             if (Store.apiKey.isNotBlank()) b.header("Authorization", "Bearer ${Store.apiKey.trim()}")
             req = b.post(body.toString().toRequestBody(JSON_TYPE)).build()
@@ -170,7 +197,7 @@ Return a single JSON action object when the phone-control loop requests an actio
         val requestBytes = req.body?.contentLength() ?: -1L
         val imageBytes = imageB64?.let { (it.length * 3L) / 4L } ?: 0L
         val phoneToolsIncluded = listOf("open_app", "click", "long_click", "type", "scroll", "call", "open_settings", "done", "fail").all { system.contains(it) }
-        Diag.log("AI request model=${Store.model.trim()} protocol=${Store.protocol} json=${jsonMode} systemPromptIncluded=${system.isNotBlank()} systemChars=${system.length} systemHash=${system.hashCode()} phoneToolsIncluded=${phoneToolsIncluded} image=${imageB64 != null} imageBytes~=${imageBytes} bodyBytes=${requestBytes}")
+        Diag.log("AI request model=${modelOverride} protocol=${Store.protocol} json=${jsonMode} systemPromptIncluded=${system.isNotBlank()} systemChars=${system.length} systemHash=${system.hashCode()} phoneToolsIncluded=${phoneToolsIncluded} image=${imageB64 != null} imageBytes~=${imageBytes} bodyBytes=${requestBytes}")
         val resp = try {
             http.newCall(req).await()
         } catch (e: IOException) {
@@ -183,7 +210,7 @@ Return a single JSON action object when the phone-control loop requests an actio
                 val retryAfter = retryAfterMs(r.header("retry-after"))
                 val safeBody = if (Store.apiKey.isBlank()) txt else txt.replace(Store.apiKey.trim(), "***")
                 Diag.log("AI HTTP ${r.code} model=${Store.model.trim()} provider=${r.header("x-openrouter-provider") ?: r.header("server") ?: "unknown"} retryAfter=${r.header("retry-after")} errorBody=${safeBody.take(3500)}")
-                throw LlmException(errorMessage(r.code, txt), retryable = r.code in RETRY_CODES, retryAfterMs = retryAfter)
+                throw LlmException(errorMessage(r.code, txt), retryable = r.code in RETRY_CODES, retryAfterMs = retryAfter, httpCode = r.code)
             }
             try {
                 val j = JSONObject(txt)
