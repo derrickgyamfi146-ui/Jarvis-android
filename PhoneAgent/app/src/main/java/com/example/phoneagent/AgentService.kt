@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.Manifest
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -350,19 +352,39 @@ class AgentService : AccessibilityService() {
         when (type) {
             "click", "long_click" -> {
                 val id = a.optInt("id", -1)
-                val expected = snap.element(id) ?: return "ERROR: no element [$id] on the current screen"
-                val n = snap.nodes[id] ?: return "ERROR: no element [$id] on the current screen"
-                if (!nodeStillMatches(n, expected)) {
-                    return "ERROR: the screen changed; element [$id] is gone or different now. Nothing was tapped. Re-read the screen."
+                val expected = snap.element(id) ?: return "ERROR: no element [$id] on the last screen"
+                val live = snapshot()
+                if (live.pkg != snap.pkg || live.pkg == "com.example.phoneagent") {
+                    return "ERROR: the requested app is not in the foreground. No tap was made."
                 }
-                val ok = clickNode(n, type == "long_click")
+                val matches = if (expected.viewId.isNotBlank()) {
+                    live.elements.filter { it.viewId == expected.viewId && it.cls == expected.cls }
+                } else if (expected.label.isNotBlank()) {
+                    live.elements.filter { it.cls == expected.cls && it.label.equals(expected.label, ignoreCase = true) }
+                } else emptyList()
+                if (matches.size != 1) {
+                    return "ERROR: target could not be uniquely re-found by text or resource ID (${matches.size} matches). Re-read the screen and choose a clearer target."
+                }
+                val fresh = matches.single()
+                val node = live.nodes[fresh.id] ?: return "ERROR: fresh target node is unavailable."
+                if (!nodeStillMatches(node, fresh)) return "ERROR: target changed during the fresh screen check. Nothing was tapped."
+                val ok = clickNode(node, type == "long_click")
                 delay(900)
                 return if (ok) "ok" else "ERROR: tap failed"
             }
             "tap_xy" -> {
                 val x = a.optDouble("x", -1.0); val y = a.optDouble("y", -1.0)
                 if (x < 0 || y < 0 || x >= snap.width || y >= snap.height) return "ERROR: tap coordinates are outside the screen"
-                val ok = tap(x.toFloat(), y.toFloat())
+                val live = snapshot()
+                if (live.pkg != snap.pkg || live.pkg == "com.example.phoneagent") {
+                    return "ERROR: the requested app is not in the foreground. No tap was made."
+                }
+                val fresh = live.elements.filter { it.rect.contains(x.toInt(), y.toInt()) && (it.label.isNotBlank() || it.viewId.isNotBlank()) }
+                    .minByOrNull { it.rect.width().toLong() * it.rect.height() }
+                    ?: return "ERROR: no text/resource-ID target exists at those coordinates. Use a labeled element instead."
+                val node = live.nodes[fresh.id] ?: return "ERROR: fresh target node is unavailable."
+                if (!nodeStillMatches(node, fresh)) return "ERROR: target changed during the fresh screen check. Nothing was tapped."
+                val ok = clickNode(node, false)
                 delay(900)
                 return if (ok) "ok" else "ERROR: tap failed"
             }
@@ -456,6 +478,20 @@ class AgentService : AccessibilityService() {
                 val r = startIntent(i)
                 delay(1700)
                 return if (r == "ok") "opened ${best.first}" else r
+            }
+            "call" -> {
+                val raw = a.optString("number").trim()
+                val number = raw.replace(Regex("[^0-9+]"), "")
+                val digits = number.count { it.isDigit() }
+                if (!number.matches(Regex("^\\+?[0-9]{7,15}$")) || digits !in 7..15) {
+                    return "ERROR: invalid phone number. Use a full number with country code when needed."
+                }
+                if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+                    return "ERROR: CALL_PHONE permission is not granted. Open Phone Agent and grant the phone-call permission once in the call-permission card."
+                }
+                val r = startIntent(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
+                delay(1200)
+                return if (r == "ok") "Android accepted the direct call request to $number." else r
             }
             "set_alarm" -> {
                 val i = Intent(AlarmClock.ACTION_SET_ALARM)
