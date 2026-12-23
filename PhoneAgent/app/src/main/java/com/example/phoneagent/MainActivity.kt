@@ -164,6 +164,7 @@ private fun saveCameraImage(context: android.content.Context, bitmap: Bitmap): A
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AgentKeepAliveService.start(this)
         enableEdgeToEdge()
         setContent { AppTheme { Root() } }
     }
@@ -835,6 +836,16 @@ fun SettingsScreen(onBack: () -> Unit) {
             PermissionStatusRow("Camera", "Allows the app to capture a photo when you use the camera button.", ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED, appDetails)
             PermissionStatusRow("Photos, videos and audio", "Allows access to media on Android versions that require media permissions.", mediaGranted, appDetails)
             PermissionStatusRow("Notifications", "Allows visible task and listening notifications.", notificationGranted, appDetails)
+            PermissionStatusRow("Notification access", "Required to reply to WhatsApp directly from a chat notification using Android's inline reply action. Enable Phone Agent on the next screen.", WhatsAppNotificationService.hasAccess(ctx)) {
+                try { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                catch (_: Exception) { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            }
+            val batteryPower = ctx.getSystemService(android.os.PowerManager::class.java)
+            val batteryExempt = batteryPower?.isIgnoringBatteryOptimizations(ctx.packageName) == true
+            PermissionStatusRow("Battery optimisation exemption", "Allows Android to keep the background assistant and scheduled work running more reliably. Android may still limit work in some conditions.", batteryExempt) {
+                try { ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName))) }
+                catch (_: Exception) { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+            }
             PermissionStatusRow("Contacts", "Allows contact lookup when a feature needs the address book.", ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED, appDetails)
             PermissionStatusRow("Phone", "Allows direct calls when you explicitly ask the agent to call.", ContextCompat.checkSelfPermission(ctx, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED, appDetails)
             Spacer(Modifier.height(16.dp))

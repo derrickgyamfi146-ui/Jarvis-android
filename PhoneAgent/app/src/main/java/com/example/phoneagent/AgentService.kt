@@ -7,6 +7,9 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.Manifest
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -15,6 +18,8 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.provider.AlarmClock
@@ -540,6 +545,81 @@ class AgentService : AccessibilityService() {
                 delay(1700)
                 return if (r == "ok") "opened ${best.first}" else r
             }
+            "flashlight" -> {
+                val enabled = a.optBoolean("enabled", true)
+                val camera = getSystemService(CameraManager::class.java)
+                    ?: return "ERROR: Android camera service is unavailable."
+                val cameraId = camera.cameraIdList.firstOrNull { id ->
+                    camera.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                } ?: return "ERROR: This phone does not expose an available camera flashlight."
+                val verified = suspendCancellableCoroutine<Boolean> { continuation ->
+                    val handler = Handler(Looper.getMainLooper())
+                    val callback = object : CameraManager.TorchCallback() {
+                        override fun onTorchModeChanged(id: String, torchModeEnabled: Boolean) {
+                            if (id == cameraId && torchModeEnabled == enabled && continuation.isActive) {
+                                try { camera.unregisterTorchCallback(this) } catch (_: Exception) {}
+                                continuation.resume(true)
+                            }
+                        }
+                    }
+                    camera.registerTorchCallback(callback, handler)
+                    continuation.invokeOnCancellation { try { camera.unregisterTorchCallback(callback) } catch (_: Exception) {} }
+                    try {
+                        camera.setTorchMode(cameraId, enabled)
+                        handler.postDelayed({
+                            try { camera.unregisterTorchCallback(callback) } catch (_: Exception) {}
+                            if (continuation.isActive) continuation.resume(false)
+                        }, 1200L)
+                    } catch (e: Exception) {
+                        try { camera.unregisterTorchCallback(callback) } catch (_: Exception) {}
+                        if (continuation.isActive) continuation.resumeWith(Result.failure(e))
+                    }
+                }
+                return if (verified) "Flashlight verified ${if (enabled) "on" else "off"}."
+                    else "ERROR: Android did not confirm the flashlight state change."
+            }
+            "volume" -> {
+                val audio = getSystemService(AudioManager::class.java)
+                    ?: return "ERROR: Android audio service is unavailable."
+                val stream = when (a.optString("stream", "music").lowercase()) {
+                    "ring", "ringtone" -> AudioManager.STREAM_RING
+                    "alarm" -> AudioManager.STREAM_ALARM
+                    "notification", "notifications" -> AudioManager.STREAM_NOTIFICATION
+                    else -> AudioManager.STREAM_MUSIC
+                }
+                val maxVolume = audio.getStreamMaxVolume(stream).coerceAtLeast(1)
+                val current = audio.getStreamVolume(stream)
+                val target = if (a.has("delta")) {
+                    current + (maxVolume * a.optDouble("delta").coerceIn(-100.0, 100.0) / 100.0).toInt()
+                } else {
+                    (maxVolume * a.optDouble("level", 50.0).coerceIn(0.0, 100.0) / 100.0).toInt()
+                }.coerceIn(0, maxVolume)
+                audio.setStreamVolume(stream, target, 0)
+                val verified = audio.getStreamVolume(stream)
+                return if (verified == target) "Volume verified at ${(verified * 100 / maxVolume)}%."
+                    else "ERROR: Android did not apply the requested volume. Current level is ${(verified * 100 / maxVolume)}%."
+            }
+            "whatsapp_reply" -> {
+                val contact = a.optString("contact").trim()
+                val message = a.optString("message")
+                val app = a.optString("app", "whatsapp")
+                if (contact.isBlank() || message.isBlank()) return "ERROR: WhatsApp reply requires a contact and message."
+                if (!WhatsAppNotificationService.hasAccess(this)) {
+                    val settingsResult = startIntent(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    return "ERROR: Notification access is not enabled. Enable Phone Agent on Android's Notification access screen, return here, and retry. ${if (settingsResult == "ok") "I opened the required settings screen." else settingsResult}"
+                }
+                val result = WhatsAppNotificationService.reply(this, app, contact, message)
+                if (result.startsWith("NO_MATCH:") || result.startsWith("AMBIGUOUS:") || result.startsWith("NO_REPLY_ACTION:") || result.contains("listener has not connected", true)) {
+                    val pkg = if (app.equals("business", true) || app.contains("business", true)) "com.whatsapp.w4b" else "com.whatsapp"
+                    val launch = packageManager.getLaunchIntentForPackage(pkg)
+                    if (launch != null) {
+                        val opened = startIntent(launch)
+                        return "ERROR: $result ${if (opened == "ok") "I opened WhatsApp so you can select the chat and reply manually." else "I could not open WhatsApp: $opened"}"
+                    }
+                    return "ERROR: $result The requested WhatsApp app is not installed."
+                }
+                return result
+            }
             "call" -> {
                 val raw = a.optString("number").trim()
                 val number = raw.replace(Regex("[^0-9+]"), "")
@@ -552,7 +632,7 @@ class AgentService : AccessibilityService() {
                 }
                 val r = startIntent(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
                 delay(1200)
-                return if (r == "ok") "Android accepted the direct call request to $number." else r
+                return if (r == "ok") "UNVERIFIED: Android accepted the direct call request to $number, but connection to the recipient is not confirmed." else r
             }
             "set_alarm" -> {
                 val i = Intent(AlarmClock.ACTION_SET_ALARM)

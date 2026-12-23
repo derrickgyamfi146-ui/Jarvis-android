@@ -37,9 +37,34 @@ object Llm {
 PHONE AGENT PHONE-CONTROL TOOLS (include these capabilities in every model request):
 click, long_click, type, scroll, swipe, back, home, recents, notifications, quick_settings, wait,
 open_app, call, set_alarm, set_timer, create_event, open_url, web_search, maps, open_settings,
-open_gallery, open_camera, share_file, remember, forget, ask_user, done, fail.
-Return a single JSON action object when the phone-control loop requests an action. Use open_app with the app's visible name or package name. Never claim an action happened without its actual tool result.
+open_gallery, open_camera, share_file, remember, forget, ask_user, done, fail,
+flashlight, volume, whatsapp_reply.
+For phone-control tasks, call the phone_action function. Do not put action objects in plain-text message content. Use open_app with the app's visible name or package name. Never claim an action happened without its actual tool result.
 """.trimIndent()
+    private val PHONE_ACTION_TYPES = listOf("click","long_click","tap_xy","type","scroll","swipe","back","home","recents","notifications","quick_settings","wait","open_app","call","set_alarm","set_timer","create_event","open_url","web_search","maps","open_settings","open_gallery","open_camera","share_file","remember","forget","ask_user","done","fail","flashlight","volume","whatsapp_reply")
+    private fun phoneActionSchema(): JSONObject = JSONObject()
+        .put("type", "object")
+        .put("properties", JSONObject().put("type", JSONObject().put("type", "string").put("enum", JSONArray(PHONE_ACTION_TYPES))))
+        .put("required", JSONArray().put("type"))
+        .put("additionalProperties", true)
+
+    private fun openAiTools(): JSONArray = JSONArray().put(
+        JSONObject().put("type", "function").put("function",
+            JSONObject().put("name", "phone_action")
+                .put("description", "Perform exactly one Android phone action requested by the user. Choose a supported action type and include its arguments.")
+                .put("parameters", phoneActionSchema())
+        )
+    )
+
+    private fun anthropicTools(): JSONArray = JSONArray().put(
+        JSONObject().put("name", "phone_action")
+            .put("description", "Perform exactly one Android phone action requested by the user. Choose a supported action type and include its arguments.")
+            .put("input_schema", phoneActionSchema())
+    )
+
+    private fun normalizeToolAction(args: JSONObject): String =
+        JSONObject().put("action", args).toString()
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -158,6 +183,10 @@ Return a single JSON action object when the phone-control loop requests an actio
                 .put("max_tokens", 1024)
                 .put("system", system)
                 .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
+            if (jsonMode) {
+                body.put("tools", anthropicTools())
+                body.put("tool_choice", JSONObject().put("type", "any"))
+            }
             req = Request.Builder()
                 .url("$base/v1/messages")
                 .header("x-api-key", Store.apiKey.trim())
@@ -187,7 +216,10 @@ Return a single JSON action object when the phone-control loop requests an actio
                         .put(JSONObject().put("role", "user").put("content", content))
                 )
             // JSON mode is supported by Gemini's OpenAI-compatible endpoint and OpenRouter.
-            if (jsonMode) body.put("response_format", JSONObject().put("type", "json_object"))
+            if (jsonMode) {
+                body.put("tools", openAiTools())
+                body.put("tool_choice", JSONObject().put("type", "function").put("function", JSONObject().put("name", "phone_action")))
+            }
             val b = Request.Builder().url("$base/chat/completions")
             if (Store.apiKey.isNotBlank()) b.header("Authorization", "Bearer ${Store.apiKey.trim()}")
             req = b.post(body.toString().toRequestBody(JSON_TYPE)).build()
@@ -195,7 +227,7 @@ Return a single JSON action object when the phone-control loop requests an actio
 
         val requestBytes = req.body?.contentLength() ?: -1L
         val imageBytes = imageB64?.let { (it.length * 3L) / 4L } ?: 0L
-        val phoneToolsIncluded = listOf("open_app", "click", "long_click", "type", "scroll", "call", "open_settings", "done", "fail").all { system.contains(it) }
+        val phoneToolsIncluded = jsonMode
         Diag.log("AI request model=${modelOverride} protocol=${Store.protocol} json=${jsonMode} systemPromptIncluded=${system.isNotBlank()} systemChars=${system.length} systemHash=${system.hashCode()} phoneToolsIncluded=${phoneToolsIncluded} image=${imageB64 != null} imageBytes~=${imageBytes} bodyBytes=${requestBytes}")
         val resp = try {
             http.newCall(req).await()
@@ -218,14 +250,38 @@ Return a single JSON action object when the phone-control loop requests an actio
                     val sb = StringBuilder()
                     for (i in 0 until arr.length()) {
                         val b = arr.getJSONObject(i)
-                        if (b.optString("type") == "text") sb.append(b.optString("text"))
+                        when (b.optString("type")) {
+                            "tool_use" -> if (b.optString("name") == "phone_action") {
+                                Diag.log("Anthropic function call received: phone_action")
+                                val args = b.optJSONObject("input") ?: JSONObject()
+                                if (args.optString("type").isBlank()) throw LlmException("The phone_action function call did not include an action type.", retryable = true)
+                                return normalizeToolAction(args)
+                            }
+                            "text" -> sb.append(b.optString("text"))
+                        }
                     }
                     if (sb.isEmpty()) { Diag.log("AI returned empty Anthropic reply; retrying"); throw LlmException("The model returned an empty reply.", retryable = true) }
+                    if (jsonMode) throw LlmException("The model did not call the required phone_action function.", retryable = true)
                     return sb.toString()
                 }
                 Diag.log("AI response requestedModel=${Store.model.trim()} actualModel=${j.optString("model", "unknown")} usage=${j.optJSONObject("usage")?.toString()?.take(500) ?: "n/a"}")
-                val out = j.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
+                val message = j.getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+                val calls = message.optJSONArray("tool_calls")
+                if (jsonMode && calls != null) {
+                    for (i in 0 until calls.length()) {
+                        val call = calls.optJSONObject(i) ?: continue
+                        val fn = call.optJSONObject("function") ?: continue
+                        if (fn.optString("name") == "phone_action") {
+                            val args = try { JSONObject(fn.optString("arguments")) } catch (_: Exception) { JSONObject() }
+                            if (args.optString("type").isBlank()) throw LlmException("The phone_action function call did not include an action type.", retryable = true)
+                            Diag.log("OpenAI-compatible function call received: phone_action")
+                            return normalizeToolAction(args)
+                        }
+                    }
+                }
+                val out = message.optString("content")
                 if (out.isBlank()) { Diag.log("AI returned empty OpenAI-compatible reply; retrying"); throw LlmException("The model returned an empty reply.", retryable = true) }
+                if (jsonMode) throw LlmException("The model did not call the required phone_action function.", retryable = true)
                 return out
             } catch (e: LlmException) {
                 throw e
@@ -259,6 +315,8 @@ internal fun providerErrorMessage(code: Int, body: String, apiKey: String = ""):
             " The provider's request/token rate limit was reached. This does not necessarily mean the account has no credits; wait briefly or choose another model."
         code == 429 ->
             " The provider returned a quota/rate-limit response. This alone does not prove the account is out of credits; check the project's quota and model limits."
+        code == 400 && listOf("tool", "function", "tool_choice").any(evidence::contains) && listOf("unsupported", "not support", "unknown parameter", "invalid").any(evidence::contains) ->
+            " This endpoint or model does not support the required function-calling format. Use an OpenAI-compatible endpoint/model with tools support or an Anthropic Messages endpoint with tool use."
         code == 400 -> " The request was rejected; check the model ID and request format."
         code == 401 || code == 403 -> " Check the API key and whether it has access to this model."
         code == 404 -> " Check the model ID and base URL."

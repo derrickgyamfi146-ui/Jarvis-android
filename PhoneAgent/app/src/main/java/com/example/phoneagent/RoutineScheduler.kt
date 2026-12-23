@@ -142,4 +142,10 @@ object RoutineManager {
     }
 }
 class RoutineReceiver : BroadcastReceiver() { override fun onReceive(context: Context, intent: Intent) { RoutineManager.handle(context, intent) } }
-class RoutineBootReceiver : BroadcastReceiver() { override fun onReceive(context: Context, intent: Intent) { RoutineManager.rescheduleAll(context.applicationContext) } }
+class RoutineBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        RoutineManager.rescheduleAll(app)
+        AgentKeepAliveService.start(app)
+    }
+}
