@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 import java.security.KeyStore
 
 enum class Protocol { ANTHROPIC, OPENAI }
@@ -138,6 +140,29 @@ object Store {
             }.apply()
             rev.value = rev.value + 1
         }
+
+    fun saveModelOptions(options: List<ModelOption>) {
+        val array = JSONArray()
+        options.forEach { option ->
+            array.put(JSONObject()
+                .put("id", option.id)
+                .put("name", option.name)
+                .put("free", option.free)
+                .put("images", option.images))
+        }
+        p.edit().putString("models_$pid", array.toString()).apply()
+    }
+
+    fun savedModelOptions(): List<ModelOption> = try {
+        val array = JSONArray(p.getString("models_$pid", "[]"))
+        (0 until array.length()).mapNotNull { i ->
+            val item = array.optJSONObject(i) ?: return@mapNotNull null
+            val id = item.optString("id")
+            if (id.isBlank()) null else ModelOption(
+                id, item.optString("name", id), item.optBoolean("free"), item.optBoolean("images")
+            )
+        }
+    } catch (_: Exception) { emptyList() }
 
     var speakReplies: Boolean
         get() = p.getBoolean("speak_replies", false)
