@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -99,6 +100,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -129,7 +132,15 @@ private fun readAgentAttachment(context: android.content.Context, uri: Uri): Age
         }
         output.toByteArray()
     } ?: throw IllegalStateException("Could not open this file.")
-    val image = if (mime.startsWith("image/")) Base64.encodeToString(bytes, Base64.NO_WRAP) else null
+    val image = if (mime.startsWith("image/")) {
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        if (bitmap != null) {
+            val jpeg = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 88, jpeg)
+            bitmap.recycle()
+            Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP)
+        } else null
+    } else null
     val isText = mime.startsWith("text/") || mime in setOf("application/json", "application/xml") ||
         name.substringAfterLast('.', "").lowercase() in setOf("txt", "md", "csv", "json", "xml", "html", "log")
     val text = if (isText) bytes.toString(Charsets.UTF_8).take(24000) else null
@@ -200,6 +211,7 @@ fun ChatScreen(onSettings: () -> Unit) {
     var input by remember { mutableStateOf("") }
     var attachment by remember { mutableStateOf<AgentAttachment?>(null) }
     var attachmentNotice by remember { mutableStateOf("") }
+    var attachmentPreview by remember { mutableStateOf<Bitmap?>(null) }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
@@ -211,6 +223,7 @@ fun ChatScreen(onSettings: () -> Unit) {
                 val supportsImages = selected?.images ?: Store.model.contains("gemini", true)
                 val picked = if (rawPicked.imageB64 != null && !supportsImages) rawPicked.copy(imageB64 = null) else rawPicked
                 attachment = picked
+                attachmentPreview = if (picked.mime.startsWith("image/")) ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } else null
                 Store.pendingAttachmentUri = picked.uri
                 Store.pendingAttachmentMime = picked.mime
                 Store.pendingAttachmentName = picked.name
@@ -231,6 +244,7 @@ fun ChatScreen(onSettings: () -> Unit) {
                 val supportsImages = selected?.images ?: Store.model.contains("gemini", true)
                 val picked = if (!supportsImages) rawPicked.copy(imageB64 = null) else rawPicked
                 attachment = picked
+                attachmentPreview = bitmap
                 Store.pendingAttachmentUri = picked.uri
                 Store.pendingAttachmentMime = picked.mime
                 Store.pendingAttachmentName = picked.name
@@ -333,12 +347,13 @@ fun ChatScreen(onSettings: () -> Unit) {
                 Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
                     if (attachment != null) {
                         Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.AttachFile, null, tint = MaterialTheme.colorScheme.primary)
+                            attachmentPreview?.let { Image(bitmap = it.asImageBitmap(), contentDescription = "Attachment preview", modifier = Modifier.size(56.dp), contentScale = ContentScale.Crop) }
+                            if (attachmentPreview == null) Icon(Icons.Filled.AttachFile, null, tint = MaterialTheme.colorScheme.primary)
                             Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
                                 Text(attachment!!.name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                 Text(attachmentNotice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                             }
-                            IconButton(onClick = { attachment = null; attachmentNotice = ""; Store.pendingAttachmentUri = ""; Store.pendingAttachmentMime = ""; Store.pendingAttachmentName = "" }) { Icon(Icons.Filled.Close, "Remove attachment") }
+                            IconButton(onClick = { attachment = null; attachmentPreview = null; attachmentNotice = ""; Store.pendingAttachmentUri = ""; Store.pendingAttachmentMime = ""; Store.pendingAttachmentName = "" }) { Icon(Icons.Filled.Close, "Remove attachment") }
                         }
                     } else if (attachmentNotice.isNotBlank()) {
                         Text(attachmentNotice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
@@ -383,7 +398,7 @@ fun ChatScreen(onSettings: () -> Unit) {
                         ) { Icon(Icons.Filled.Stop, "Stop") }
                     } else {
                         FilledIconButton(
-                            onClick = { val t = input.trim(); if (t.isNotEmpty() || attachment != null) { input = ""; Agent.start(t.ifBlank { "Please inspect the attached file." }, attachment); attachment = null; attachmentNotice = "" } },
+                            onClick = { val t = input.trim(); if (t.isNotEmpty() || attachment != null) { input = ""; Agent.start(t.ifBlank { "Please inspect the attached file." }, attachment); attachment = null; attachmentPreview = null; attachmentNotice = "" } },
                             enabled = input.isNotBlank() || attachment != null,
                         ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
                     }
