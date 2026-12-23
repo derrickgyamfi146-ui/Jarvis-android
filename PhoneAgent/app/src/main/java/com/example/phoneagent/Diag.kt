@@ -12,7 +12,7 @@ object Diag {
     @Synchronized
     fun log(s: String) {
         val t = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-        lines.addLast("$t ${LONG_TOKEN.replace(s, "***").take(4000)}")
+        lines.addLast("$t ${LONG_TOKEN.replace(s, "***").take(8000)}")
         while (lines.size > 150) lines.removeFirst()
     }
 
