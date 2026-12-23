@@ -37,7 +37,7 @@ object Llm {
 PHONE AGENT PHONE-CONTROL TOOLS (include these capabilities in every model request):
 click, long_click, type, scroll, swipe, back, home, recents, notifications, quick_settings, wait,
 open_app, call, set_alarm, set_timer, create_event, open_url, web_search, maps, open_settings,
-open_gallery, open_camera, remember, forget, ask_user, done, fail.
+open_gallery, open_camera, share_file, remember, forget, ask_user, done, fail.
 Return a single JSON action object when the phone-control loop requests an action. Use open_app with the app's visible name or package name. Never claim an action happened without its actual tool result.
 """.trimIndent()
     private val http = OkHttpClient.Builder()
