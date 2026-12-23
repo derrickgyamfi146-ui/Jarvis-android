@@ -3,6 +3,7 @@ package com.example.phoneagent
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.Manifest
@@ -82,6 +83,24 @@ class AgentService : AccessibilityService() {
     companion object {
         @Volatile var instance: AgentService? = null
         val connected = MutableStateFlow(false)
+        val accessibilityEnabled = MutableStateFlow(false)
+
+        fun isAccessibilityEnabled(context: android.content.Context): Boolean = try {
+            val managerEnabled = Settings.Secure.getInt(
+                context.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0
+            ) == 1
+            val component = ComponentName(context, AgentService::class.java).flattenToString()
+            val enabledServices = Settings.Secure.getString(
+                context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty()
+            managerEnabled && enabledServices.split(':').any { it.equals(component, ignoreCase = true) }
+        } catch (_: Exception) { false }
+
+        fun refreshStatus(context: android.content.Context) {
+            val enabled = isAccessibilityEnabled(context)
+            accessibilityEnabled.value = enabled
+            connected.value = enabled && instance != null
+        }
     }
 
     private var overlay: Overlay? = null
@@ -94,6 +113,7 @@ class AgentService : AccessibilityService() {
         instance = this
         if (overlay == null) overlay = Overlay(this)
         connected.value = true
+        accessibilityEnabled.value = true
         Diag.log("accessibility service connected")
     }
 
@@ -116,6 +136,9 @@ class AgentService : AccessibilityService() {
 
     override fun onDestroy() {
         shotExecutor.shutdown()
+        instance = null
+        connected.value = false
+        accessibilityEnabled.value = false
         super.onDestroy()
     }
 
@@ -128,6 +151,7 @@ class AgentService : AccessibilityService() {
         overlay = null
         instance = null
         connected.value = false
+        accessibilityEnabled.value = false
         return super.onUnbind(intent)
     }
 
@@ -471,11 +495,16 @@ class AgentService : AccessibilityService() {
 
             "open_app" -> {
                 val name = a.optString("name").trim()
+                val normalized = name.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+                val requestedPackage = when (normalized) {
+                    "wa business", "whatsapp business", "whatsapp biz" -> "com.whatsapp.w4b"
+                    else -> name
+                }
                 val pm = packageManager
                 val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 val apps = pm.queryIntentActivities(launcher, 0)
                     .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
-                val best = apps.firstOrNull { it.first.equals(name, true) || it.second.equals(name, true) }
+                val best = apps.firstOrNull { it.second.equals(requestedPackage, true) || it.first.equals(name, true) }
                     ?: apps.firstOrNull { it.first.contains(name, true) }
                     ?: apps.firstOrNull { name.contains(it.first, true) }
                     ?: return "ERROR: no app named '$name'. Installed apps: " +
