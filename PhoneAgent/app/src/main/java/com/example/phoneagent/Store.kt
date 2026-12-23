@@ -164,7 +164,11 @@ object Store {
         }
     } catch (_: Exception) { emptyList() }
 
-    @Volatile var pendingAttachmentUri: String = ""\n    @Volatile var pendingAttachmentMime: String = ""\n    @Volatile var pendingAttachmentName: String = ""\n\n    var speakReplies: Boolean
+    @Volatile var pendingAttachmentUri: String = ""
+    @Volatile var pendingAttachmentMime: String = ""
+    @Volatile var pendingAttachmentName: String = ""
+
+    var speakReplies: Boolean
         get() = p.getBoolean("speak_replies", false)
         set(v) = put("speak_replies", v)
 
