@@ -800,9 +800,15 @@ fun SettingsScreen(onBack: () -> Unit) {
             DataSection { key = "" }
             SectionTitle("Permissions and setup")
             Text("Phone Agent uses these Android permissions only for the features described below. Tap Enable to open the relevant Android settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            var permissionRevision by remember { mutableIntStateOf(0) }
             LaunchedEffect(Unit) {
-                while (true) { delay(1200); AgentService.refreshStatus(ctx) }
+                while (true) {
+                    delay(1200)
+                    AgentService.refreshStatus(ctx)
+                    permissionRevision++
+                }
             }
+            val currentPermissionRevision = permissionRevision
             val mediaGranted = if (Build.VERSION.SDK_INT >= 33) {
                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED &&
                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED &&
