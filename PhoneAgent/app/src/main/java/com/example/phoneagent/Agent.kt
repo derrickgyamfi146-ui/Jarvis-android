@@ -94,7 +94,7 @@ object Agent {
 
     private val RESUME = Regex("(?i)\\s*(continue|resume|keep going|go on|carry on|try again)[.!]?\\s*")
     private val ONCE = setOf("call", "set_alarm", "set_timer", "create_event")
-    private val MUTATING = setOf("click", "long_click", "type", "swipe", "call", "set_alarm", "set_timer", "create_event")
+    private val MUTATING = setOf("click", "long_click", "tap_xy", "type", "swipe", "call", "set_alarm", "set_timer", "create_event")
     private val PHONE_TASK = Regex("(?i)\\b(open|launch|switch to|tap|click|press|hold|long press|type|enter|scroll|swipe|read (the )?screen|call|dial|ring|send (a )?(text|message)|reply|post|share|set (an )?alarm|set (a )?timer|turn on|turn off|enable|disable|navigate|open (the )?camera|open (my )?gallery)\\b")
     private val EXPLANATION_REQUEST = Regex("(?i)^\\s*(how|why|what|when|where|explain|teach|define|describe|tell me about)\\b")
     private fun isPhoneTask(task: String): Boolean =
@@ -436,6 +436,16 @@ object Agent {
             if (v.blockMsg != null) {
                 post(Role.WARN, v.blockMsg)
                 st.history.add("step ${st.step}: $pretty -> ${v.blockMsg}")
+                val blockedSignature = "$type|${a.toString()}|${v.blockMsg}"
+                st.identicalFailureCount = if (blockedSignature == st.lastFailureSignature) st.identicalFailureCount + 1 else 1
+                st.lastFailureSignature = blockedSignature
+                if (st.identicalFailureCount >= 2) {
+                    paused = st
+                    val reason = "Stopped after 2 identical failures: ${v.blockMsg}"
+                    post(Role.ERROR, reason)
+                    svc.overlayStatus("Stopped: 2 identical failures", false); svc.overlayHide(8000)
+                    return
+                }
                 continue
             }
 
