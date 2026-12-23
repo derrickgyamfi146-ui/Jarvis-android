@@ -215,9 +215,10 @@ fun ChatScreen(onSettings: () -> Unit) {
         }.apply { language = Locale.US }
     }
     DisposableEffect(tts) { onDispose { tts.stop(); tts.shutdown() } }
-    LaunchedEffect(msgs.lastOrNull()?.id, rev) {
+    val speakReplies = remember(rev) { Store.speakReplies }
+    LaunchedEffect(msgs.lastOrNull()?.id, speakReplies, ttsReady.value) {
         val last = msgs.lastOrNull()
-        if (last?.role == Role.FINAL && Store.speakReplies && ttsReady.value) {
+        if (last?.role == Role.FINAL && speakReplies && ttsReady.value) {
             tts.speak(last.text, TextToSpeech.QUEUE_FLUSH, null, "phone-agent-reply-${last.id}")
         }
     }
