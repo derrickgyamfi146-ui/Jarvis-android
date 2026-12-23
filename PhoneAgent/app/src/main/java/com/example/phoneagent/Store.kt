@@ -139,6 +139,10 @@ object Store {
             rev.value = rev.value + 1
         }
 
+    var speakReplies: Boolean
+        get() = p.getBoolean("speak_replies", false)
+        set(v) = put("speak_replies", v)
+
     var maxSteps: Int
         get() = p.getInt("max_steps", 30)
         set(v) = put("max_steps", v)
