@@ -401,11 +401,20 @@ class AgentService : AccessibilityService() {
                 val text = a.optString("text")
                 var n: AccessibilityNodeInfo? = null
                 if (a.has("id")) {
-                    val element = snap.element(a.optInt("id")) ?: return "ERROR: no element [${a.optInt("id")}]"
-                    n = snap.nodes[a.optInt("id")] ?: return "ERROR: no element [${a.optInt("id")}]"
-                    if (!nodeStillMatches(n, element)) {
-                        return "ERROR: the screen changed; that field is gone or different now. Nothing was typed. Re-read the screen."
+                    val expected = snap.element(a.optInt("id")) ?: return "ERROR: no element [${a.optInt("id")}]"
+                    val live = snapshot()
+                    if (live.pkg != snap.pkg || live.pkg == "com.example.phoneagent") {
+                        return "ERROR: the requested app is not in the foreground. Nothing was typed."
                     }
+                    val matches = if (expected.viewId.isNotBlank()) {
+                        live.elements.filter { it.viewId == expected.viewId && it.cls == expected.cls }
+                    } else if (expected.label.isNotBlank()) {
+                        live.elements.filter { it.cls == expected.cls && it.label.equals(expected.label, ignoreCase = true) }
+                    } else emptyList()
+                    if (matches.size != 1) return "ERROR: text field could not be uniquely re-found by text or resource ID."
+                    val fresh = matches.single()
+                    n = live.nodes[fresh.id] ?: return "ERROR: fresh text field node is unavailable."
+                    if (!nodeStillMatches(n, fresh)) return "ERROR: text field changed during the fresh screen check."
                     if (!n.isEditable) {
                         if (!clickNode(n, false)) return "ERROR: could not focus that field"
                         delay(400)
