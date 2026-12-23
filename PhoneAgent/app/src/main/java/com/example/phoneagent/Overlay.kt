@@ -18,7 +18,6 @@ import android.os.Looper
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -99,7 +98,7 @@ class Overlay(private val svc: AccessibilityService) {
             canvas.drawRect(width - edge, 0f, width.toFloat(), height.toFloat(), edgePaint)
             edgePaint.shader = null
             if (cursorX >= 0f && cursorY >= 0f) {
-                cursorPaint.color = 0xCCB7E9FF.toInt().toInt()
+                cursorPaint.color = 0xCCB7E9FF.toInt()
                 cursorPaint.style = Paint.Style.STROKE
                 cursorPaint.strokeWidth = dp(2).toFloat()
                 canvas.drawCircle(cursorX, cursorY, dp(10).toFloat(), cursorPaint)
