@@ -629,7 +629,7 @@ class AgentService : AccessibilityService() {
                 val share = Intent(Intent.ACTION_SEND).apply {
                     type = mime
                     putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = android.content.ClipData.newRawUri(Store.pendingAttachmentName.ifBlank { "Attached file" }, uri)
+                    setClipData(android.content.ClipData.newRawUri(Store.pendingAttachmentName.ifBlank { "Attached file" }, uri))
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 val result = startIntent(Intent.createChooser(share, "Share attached file"))
