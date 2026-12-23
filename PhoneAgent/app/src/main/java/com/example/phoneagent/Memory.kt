@@ -13,7 +13,8 @@ object Memory {
     fun load() {
         notes.clear()
         try {
-            val arr = JSONArray(Store.getRaw("memory") ?: "[]")            for (i in 0 until arr.length()) {
+            val arr = JSONArray(Store.getRaw("memory") ?: "[]")
+            for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 notes.add(Note(o.getLong("id"), o.getString("t"), o.optLong("ts")))
             }
