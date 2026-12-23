@@ -18,7 +18,7 @@ In Settings, choose a provider, enter a model ID supported by that provider, add
 ## Privacy controls
 
 - Screen-text sharing is **off until you explicitly enable it** for the configured endpoint. Changing the endpoint requires consent again.
-- Screenshot sharing is a separate optional setting and is **off by default**.
+- Screenshot sharing is a separate optional setting and is **off by default**; consent is remembered per endpoint and does not carry over when you change AI providers.
 - The app will not start phone-control tasks until screen-text sharing is enabled.
 - Memory notes are stored locally in encrypted preferences and are sent to the selected model only when relevant to a task.
 - Password fields are blocked. Do not ask the agent to enter passwords, PINs or one-time codes.

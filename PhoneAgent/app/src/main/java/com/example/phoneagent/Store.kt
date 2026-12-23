@@ -109,9 +109,20 @@ object Store {
         get() = p.getString("key_$pid", "") ?: ""
         set(v) = put("key_$pid", v)
 
+    /** Screenshot consent is kept separately and tied to the selected endpoint. */
     var vision: Boolean
-        get() = p.getBoolean("vision", false)
-        set(v) = put("vision", v)
+        get() {
+            val endpoint = baseUrl.trim().trimEnd('/')
+            return endpoint.isNotBlank() && p.getString("vision_endpoint", null) == endpoint
+        }
+        set(v) {
+            val endpoint = baseUrl.trim().trimEnd('/')
+            p.edit().apply {
+                if (v && endpoint.isNotBlank()) putString("vision_endpoint", endpoint)
+                else remove("vision_endpoint")
+            }.apply()
+            rev.value = rev.value + 1
+        }
 
     /** Screen text is shared only after explicit consent for the currently configured endpoint. */
     var screenSharingEnabled: Boolean
