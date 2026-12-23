@@ -27,4 +27,18 @@ class UtilTest {
         assertEquals(1, o?.optInt("a"))
         assertNull(Util.parseJson("no json here"))
     }
+    @Test fun ignoresThoughtAndOnlyShowsAskUserQuestion() {
+        val raw = """{"thought":"private reasoning","action":{"type":"ask_user","question":"Which app?"}}"""
+        assertEquals("Which app?", Util.safeChatText(raw))
+    }
+    @Test fun hidesUnexecutedActionsFromChat() {
+        val raw = """{"thought":"save a note","action":{"type":"remember","text":"hello"}}"""
+        assertEquals("", Util.safeChatText(raw))
+    }
+    @Test fun parsesNestedJsonWithBracesInsideStrings() {
+        val raw = """prefix ```json
+{"action":{"type":"done","summary":"Use {braces} safely"}}
+```"""
+        assertEquals("Use {braces} safely", Util.safeChatText(raw))
+    }
 }
