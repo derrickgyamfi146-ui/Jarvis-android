@@ -22,9 +22,10 @@ import java.util.concurrent.atomic.AtomicLong
 
 enum class Role { USER, STEP, PLAN, FINAL, WARN, ERROR, INFO }
 data class ChatMsg(val id: Long, val role: Role, val text: String, val detail: String = "")
+data class AgentAttachment(val uri: String, val name: String, val mime: String, val imageB64: String? = null, val textContent: String? = null)
 
 /** Everything needed to pause and resume a task ("continue"). */
-class RunState(val task: String, val convo: String) {
+class RunState(val task: String, val convo: String, val attachment: AgentAttachment? = null) {
     var plan: List<String> = emptyList()
     val history = ArrayList<String>()
     var step = 0
@@ -99,7 +100,7 @@ object Agent {
 
     private val RESUME = Regex("(?i)\\s*(continue|resume|keep going|go on|carry on|try again)[.!]?\\s*")
     private val ONCE = setOf("call", "set_alarm", "set_timer", "create_event")
-    private val MUTATING = setOf("click", "long_click", "tap_xy", "type", "swipe", "call", "set_alarm", "set_timer", "create_event")
+    private val MUTATING = setOf("click", "long_click", "tap_xy", "type", "swipe", "call", "set_alarm", "set_timer", "create_event", "share_file")
     private val PHONE_TASK = Regex("(?i)\\b(open|launch|switch to|tap|click|press|hold|long press|type|enter|scroll|swipe|read (the )?screen|call|dial|ring|send (a )?(text|message)|reply|post|share|set (an )?alarm|set (a )?timer|turn on|turn off|enable|disable|navigate|open (the )?camera|open (my )?gallery)\\b")
     private val EXPLANATION_REQUEST = Regex("(?i)^\\s*(how|why|what|when|where|explain|teach|define|describe|tell me about)\\b")
     private fun isPhoneTask(task: String): Boolean =
@@ -150,7 +151,7 @@ object Agent {
     fun stop() { job?.cancel() }
 
     // ---- entry point ----
-    fun start(task: String) {
+    fun start(task: String, attachment: AgentAttachment? = null) {
         if (running.value) return
         val resume = paused?.takeIf { RESUME.matches(task) }
         if (resume == null) paused = null
@@ -164,7 +165,7 @@ object Agent {
             return
         }
         if (!isPhoneTask(task) && resume == null) {
-            startChatOnly(task, convo, "")
+            startChatOnly(task, convo, attachment)
             return
         }
         AgentService.refreshStatus(Store.appContext)
@@ -175,7 +176,7 @@ object Agent {
             return
         }
         running.value = true
-        val state = resume ?: RunState(task, convo)
+        val state = resume ?: RunState(task, convo, attachment)
         state.verifyAsked = false
         paused = null
         job = scope.launch {
@@ -204,8 +205,7 @@ object Agent {
     }
 
     /** Answer ordinary questions even when the user has not enabled phone-control permissions. */
-    private fun startChatOnly(task: String, convo: String, modeNotice: String) {
-        if (modeNotice.isNotBlank()) post(Role.INFO, modeNotice)
+    private fun startChatOnly(task: String, convo: String, attachment: AgentAttachment?) {
         running.value = true
         job = scope.launch {
             try {
@@ -337,11 +337,11 @@ object Agent {
                 append("\nChoose the next action. JSON only.")
             }
 
-            val firstReply = Llm.complete(SYSTEM, prompt, shot, jsonMode = true)
+            val firstReply = Llm.complete(SYSTEM, prompt, shot ?: st.attachment?.imageB64, jsonMode = true)
             val obj = Util.parseJson(firstReply) ?: run {
                 Diag.log("AI action reply parse failed; retrying once")
                 val retryPrompt = prompt + "\nFORMAT RETRY: Your previous reply was invalid. Return exactly one JSON object with an action object. No Markdown fences, no extra text, no thought field."
-                Util.parseJson(Llm.complete(SYSTEM, retryPrompt, shot, jsonMode = true))
+                Util.parseJson(Llm.complete(SYSTEM, retryPrompt, shot ?: st.attachment?.imageB64, jsonMode = true))
             }
             if (obj == null) {
                 post(Role.ERROR, "I couldn't read the AI response. Please try again.")
@@ -383,7 +383,7 @@ object Agent {
                 svc.overlayStatus("Couldn't finish: ${r.take(80)}", false); svc.overlayHide(12_000)
                 return
             }
-            if (type == "remember" || type == "forget") {
+            if (type == "share_file" && st.attachment == null) {\n                post(Role.WARN, "Attach a file first, then ask me to share it.")\n                st.history.add("step ${st.step}: share_file -> BLOCKED: no attachment")\n                continue\n            }\n            if (type == "remember" || type == "forget") {
                 if (type == "remember" && !EXPLICIT_MEMORY_SAVE.containsMatchIn(st.task)) {
                     val r = "Memory is saved only when you explicitly ask me to save a note."
                     st.history.add("step ${st.step}: $pretty -> BLOCKED: no explicit memory request")
