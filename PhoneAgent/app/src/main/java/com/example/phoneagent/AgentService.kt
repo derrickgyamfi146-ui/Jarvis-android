@@ -311,13 +311,12 @@ class AgentService : AccessibilityService() {
     private suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float) =
         gesture(Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, 350)
 
-    private suspend fun clickNode(n: AccessibilityNodeInfo, long: Boolean): Boolean {
-        n.refresh()
+    private suspend fun clickNode(n: AccessibilityNodeInfo, long: Boolean, rowBounds: Rect? = null): Boolean {
+        if (!n.refresh() || !n.isVisibleToUser || !n.isEnabled) return false
         var t: AccessibilityNodeInfo? = n
         var hops = 0
         var chosen: AccessibilityNodeInfo? = null
-        // Use the nearest clickable ancestor. Choosing the largest ancestor can accidentally
-        // activate a whole list/container instead of the individual contact row.
+        // Select the nearest clickable parent of the matched title, never its avatar/status image.
         while (t != null && hops < 8) {
             if ((long && t.isLongClickable) || (!long && t.isClickable)) {
                 chosen = t
@@ -326,13 +325,18 @@ class AgentService : AccessibilityService() {
             t = t.parent
             hops++
         }
+        var fallback = rowBounds ?: Rect()
         if (chosen != null) {
+            val parentBounds = Rect()
+            chosen.getBoundsInScreen(parentBounds)
+            if (!parentBounds.isEmpty) fallback = parentBounds
             val act = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
             if (chosen.performAction(act)) return true
         }
-        val r = Rect()
-        n.getBoundsInScreen(r)
-        return tap(r.centerX().toFloat(), r.centerY().toFloat(), if (long) 600 else 50)
+        // dispatchGesture is enabled in accessibility_service_config.xml. Use the row centre,
+        // not the small title/avatar child centre, when ACTION_CLICK fails.
+        if (fallback.isEmpty) n.getBoundsInScreen(fallback)
+        return !fallback.isEmpty && tap(fallback.centerX().toFloat(), fallback.centerY().toFloat(), if (long) 600 else 50)
     }
 
     private fun startIntent(i: Intent): String {
@@ -382,7 +386,7 @@ class AgentService : AccessibilityService() {
                 val id = a.optInt("id", -1)
                 val expected = snap.element(id) ?: return "ERROR: no element [$id] on the last screen"
                 val live = snapshot()
-                if (live.pkg != snap.pkg || live.pkg == "com.example.phoneagent") {
+                if (live.pkg != snap.pkg) {
                     return "ERROR: the requested app is not in the foreground. No tap was made."
                 }
                 val matches = if (expected.viewId.isNotBlank()) {
@@ -390,13 +394,24 @@ class AgentService : AccessibilityService() {
                 } else if (expected.label.isNotBlank()) {
                     live.elements.filter { it.cls == expected.cls && it.label.equals(expected.label, ignoreCase = true) }
                 } else emptyList()
-                if (matches.size != 1) {
-                    return "ERROR: target could not be uniquely re-found by text or resource ID (${matches.size} matches). Re-read the screen and choose a clearer target."
+                if (matches.isEmpty()) return "I couldn't find that item on the current screen. Please try again."
+                // Position is part of target identity, so repeated labels are resolved by saved bounds.
+                val oldX = expected.rect.centerX()
+                val oldY = expected.rect.centerY()
+                val fresh = matches.minByOrNull {
+                    val dx = it.rect.centerX() - oldX
+                    val dy = it.rect.centerY() - oldY
+                    dx.toLong() * dx + dy.toLong() * dy
+                } ?: return "I couldn't find that item on the current screen."
+                val dx = fresh.rect.centerX() - oldX
+                val dy = fresh.rect.centerY() - oldY
+                val maxDrift = (resources.displayMetrics.density * 96).toInt()
+                if (dx.toLong() * dx + dy.toLong() * dy > maxDrift.toLong() * maxDrift) {
+                    return "That item moved. I'll need to read the screen again before tapping."
                 }
-                val fresh = matches.single()
-                val node = live.nodes[fresh.id] ?: return "ERROR: fresh target node is unavailable."
-                if (!nodeStillMatches(node, fresh)) return "ERROR: target changed during the fresh screen check. Nothing was tapped."
-                val ok = clickNode(node, type == "long_click")
+                val node = live.nodes[fresh.id] ?: return "I couldn't open that item."
+                if (!nodeStillMatches(node, fresh)) return "That item changed before I could tap it."
+                val ok = clickNode(node, type == "long_click", fresh.rect)
                 delay(900)
                 return if (ok) "ok" else "ERROR: tap failed"
             }

@@ -174,20 +174,20 @@ fun AppTheme(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val scheme = if (dark) {
         darkColorScheme(
-            primary = Color(0xFFFF4057), onPrimary = Color(0xFF25070D),
-            primaryContainer = Color(0xFF6E1727), onPrimaryContainer = Color(0xFFFFD9DE),
-            secondary = Color(0xFFE9AAB3), onSecondary = Color(0xFF3A1018),
-            background = Color(0xFF09090B), onBackground = Color(0xFFF5EEF0),
-            surface = Color(0xFF111115), onSurface = Color(0xFFF5EEF0),
-            surfaceVariant = Color(0xFF292328), onSurfaceVariant = Color(0xFFD3C3C8),
+            primary = Color(0xFF62C7D0), onPrimary = Color(0xFF062B32),
+            primaryContainer = Color(0xFF124B55), onPrimaryContainer = Color(0xFFD7F5F3),
+            secondary = Color(0xFF9BCFD0), onSecondary = Color(0xFF12383B),
+            background = Color(0xFF071316), onBackground = Color(0xFFEAF5F4),
+            surface = Color(0xFF0D2023), onSurface = Color(0xFFEAF5F4),
+            surfaceVariant = Color(0xFF20383B), onSurfaceVariant = Color(0xFFB7CECC),
         )
     } else {
         lightColorScheme(
-            primary = Color(0xFFB4233B), onPrimary = Color.White,
-            primaryContainer = Color(0xFFFFDDE2), onPrimaryContainer = Color(0xFF40000D),
-            secondary = Color(0xFF78565D), onSecondary = Color.White,
-            background = Color(0xFFFFFBFA), surface = Color(0xFFFFFBFA),
-            surfaceVariant = Color(0xFFF4E7E9),
+            primary = Color(0xFF087F8C), onPrimary = Color.White,
+            primaryContainer = Color(0xFFD5F1F0), onPrimaryContainer = Color(0xFF073B42),
+            secondary = Color(0xFF397E82), onSecondary = Color.White,
+            background = Color(0xFFF5FAF9), surface = Color(0xFFF5FAF9),
+            surfaceVariant = Color(0xFFE5F0EF),
         )
     }
     MaterialTheme(colorScheme = scheme, content = content)
