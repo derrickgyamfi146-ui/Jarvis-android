@@ -380,7 +380,15 @@ class AgentService : AccessibilityService() {
             }
             "scroll" -> {
                 val r = Rect()
-                val n = if (a.has("id")) snap.nodes[a.optInt("id")] else null
+                val n = if (a.has("id")) {
+                    val id = a.optInt("id", -1)
+                    val expected = snap.element(id) ?: return "ERROR: no element [$id] on the current screen"
+                    val node = snap.nodes[id] ?: return "ERROR: no element [$id] on the current screen"
+                    if (!nodeStillMatches(node, expected)) {
+                        return "ERROR: the screen changed; that scroll target is gone or different now. Re-read the screen."
+                    }
+                    node
+                } else null
                 if (n != null) n.getBoundsInScreen(r) else r.set(0, 0, snap.width, snap.height)
                 val cx = r.centerX().toFloat(); val cy = r.centerY().toFloat()
                 val dx = r.width() * 0.35f; val dy = r.height() * 0.35f

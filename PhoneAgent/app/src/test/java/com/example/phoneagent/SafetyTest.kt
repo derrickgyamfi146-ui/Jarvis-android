@@ -14,6 +14,7 @@ class SafetyTest {
     @Test fun flagsSendingAndDeleting() {
         assertNotNull(Safety.scan("Send"))
         assertNotNull(Safety.scan("Delete conversation"))
+        assertNotNull(Safety.scan("Clear chat"))
         assertNotNull(Safety.scan("Eliminar cuenta"))
         assertNotNull(Safety.scan("Factory reset"))
     }
