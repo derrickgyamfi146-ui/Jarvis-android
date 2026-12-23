@@ -621,7 +621,7 @@ class AgentService : AccessibilityService() {
                 delay(1800)
                 return r
             }
-            "open_camera" -> {
+            "share_file" -> {\n                val uriText = Store.pendingAttachmentUri\n                if (uriText.isBlank()) return "ERROR: there is no attached file to share"\n                val uri = Uri.parse(uriText)\n                val mime = Store.pendingAttachmentMime.ifBlank { "*/*" }\n                val share = Intent(Intent.ACTION_SEND).apply {\n                    type = mime\n                    putExtra(Intent.EXTRA_STREAM, uri)\n                    clipData = android.content.ClipData.newRawUri(Store.pendingAttachmentName.ifBlank { "Attached file" }, uri)\n                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)\n                }\n                val result = startIntent(Intent.createChooser(share, "Share attached file"))\n                delay(700)\n                return if (result == "ok") "Android share sheet opened. Continue by choosing the requested WhatsApp app and contact, then verify the file appears in that chat." else result\n            }\n            "open_camera" -> {
                 val r = startIntent(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
                 delay(1800)
                 return r
