@@ -185,7 +185,7 @@ internal fun providerErrorMessage(code: Int, body: String, apiKey: String = ""):
     } catch (_: Exception) { "" }
     val evidence = (detail + " " + body).lowercase()
     val hint = when {
-        code == 429 && listOf("quota", "billing", "insufficient_quota", "out of credit", "credit balance").any(evidence::contains) ->
+        code == 429 && listOf("exceeded your current quota", "exceeded current quota", "quota exceeded", "quota has been exceeded", "quota exhausted", "insufficient_quota", "billing", "out of credit", "credit balance", "insufficient credit").any(evidence::contains) ->
             " The provider reports that this project's quota or billing allowance is exhausted. Check the quota for the API project/key; retrying will not restore it."
         code == 429 && listOf("rate limit", "rate_limit", "too many requests", "requests per minute", "tokens per minute", "rpm", "tpm").any(evidence::contains) ->
             " The provider's request/token rate limit was reached. This does not necessarily mean the account has no credits; wait briefly or choose another model."

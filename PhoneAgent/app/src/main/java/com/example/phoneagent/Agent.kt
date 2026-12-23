@@ -202,8 +202,8 @@ object Agent {
         job = scope.launch {
             try {
                 val prompt = buildString {
-                    if (convo.isNotBlank()) append("RECENT CONVERSATION:\\n").append(convo).append('\\n')
-                    append("CURRENT USER MESSAGE:\\n").append(task)
+                    if (convo.isNotBlank()) append("RECENT CONVERSATION:\n").append(convo).append('\n')
+                    append("CURRENT USER MESSAGE:\n").append(task)
                 }
                 val answer = Llm.complete(CHAT_SYSTEM, prompt)
                 post(Role.FINAL, answer)
