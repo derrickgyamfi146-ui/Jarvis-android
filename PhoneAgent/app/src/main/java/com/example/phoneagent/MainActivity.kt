@@ -1,6 +1,8 @@
 package com.example.phoneagent
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -8,7 +10,10 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -147,6 +152,12 @@ fun ChatScreen(onSettings: () -> Unit) {
     val label = remember(rev) { Store.modelLabel() }
     var input by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
+    var callPermissionGranted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED)
+    }
+    val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        callPermissionGranted = it
+    }
     val list = rememberLazyListState()
     LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.lastIndex) }
 
@@ -160,6 +171,9 @@ fun ChatScreen(onSettings: () -> Unit) {
                     }
                 },
                 actions = {
+                    IconButton(onClick = { Agent.stop() }, enabled = running) {
+                        Icon(Icons.Filled.Stop, "Stop task")
+                    }
                     if (msgs.isNotEmpty() && !running) {
                         IconButton(onClick = { confirmClear = true }) { Icon(Icons.Outlined.DeleteSweep, "Clear chat") }
                     }
@@ -196,6 +210,14 @@ fun ChatScreen(onSettings: () -> Unit) {
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
+            if (!callPermissionGranted) {
+                SetupCard(
+                    "Enable direct phone calls",
+                    "Android requires this one-time system permission before Phone Agent can place calls directly. Grant it here; calls will then use ACTION_CALL without opening the dialer.",
+                    "Grant call permission",
+                    onClick = { callPermissionLauncher.launch(Manifest.permission.CALL_PHONE) },
+                )
+            }
             if (!connected) {
                 SetupCard(
                     "Enable phone-control access",
@@ -285,7 +307,7 @@ fun EmptyState(onPick: (String) -> Unit) {
         Text("What should I do?", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
         Text(
-            "I can read the screen, tap, scroll, type and switch apps. I'll ask before anything risky.",
+            "I can read the screen, tap, scroll, type and switch apps. Every action is logged, and Stop is always available.",
             textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(20.dp))
