@@ -99,7 +99,7 @@ class Overlay(private val svc: AccessibilityService) {
             canvas.drawRect(width - edge, 0f, width.toFloat(), height.toFloat(), edgePaint)
             edgePaint.shader = null
             if (cursorX >= 0f && cursorY >= 0f) {
-                cursorPaint.color = 0xCCB7E9FF.toInt()
+                cursorPaint.color = 0xCCB7E9FF.toInt().toInt()
                 cursorPaint.style = Paint.Style.STROKE
                 cursorPaint.strokeWidth = dp(2).toFloat()
                 canvas.drawCircle(cursorX, cursorY, dp(10).toFloat(), cursorPaint)
