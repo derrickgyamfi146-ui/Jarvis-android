@@ -311,18 +311,26 @@ class AgentService : AccessibilityService() {
     private suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float) =
         gesture(Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, 350)
 
-    private suspend fun clickNode(n: AccessibilityNodeInfo, long: Boolean): Boolean {
+    private suspend fun clickNode(n: AccessibilityNodeInfo, long: Boolean, preferOuterClickable: Boolean = false): Boolean {
         n.refresh()
         var t: AccessibilityNodeInfo? = n
         var hops = 0
-        while (t != null && hops < 6) {
+        var chosen: AccessibilityNodeInfo? = null
+        var chosenArea = -1L
+        while (t != null && hops < 8) {
             if ((long && t.isLongClickable) || (!long && t.isClickable)) {
-                val act = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
-                if (t.performAction(act)) return true
-                break
+                if (!preferOuterClickable) { chosen = t; break }
+                val bounds = Rect()
+                t.getBoundsInScreen(bounds)
+                val area = bounds.width().toLong() * bounds.height().toLong()
+                if (area > chosenArea) { chosen = t; chosenArea = area }
             }
             t = t.parent
             hops++
+        }
+        if (chosen != null) {
+            val act = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
+            if (chosen.performAction(act)) return true
         }
         val r = Rect()
         n.getBoundsInScreen(r)
@@ -406,7 +414,7 @@ class AgentService : AccessibilityService() {
                     ?: return "ERROR: no text/resource-ID target exists at those coordinates. Use a labeled element instead."
                 val node = live.nodes[fresh.id] ?: return "ERROR: fresh target node is unavailable."
                 if (!nodeStillMatches(node, fresh)) return "ERROR: target changed during the fresh screen check. Nothing was tapped."
-                val ok = clickNode(node, false)
+                val ok = clickNode(node, false, preferOuterClickable = true)
                 delay(900)
                 return if (ok) "ok" else "ERROR: tap failed"
             }
