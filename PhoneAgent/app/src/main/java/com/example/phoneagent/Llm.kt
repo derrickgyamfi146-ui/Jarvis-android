@@ -150,7 +150,7 @@ object Llm {
 
         val requestBytes = req.body?.contentLength() ?: -1L
         val imageBytes = imageB64?.let { (it.length * 3L) / 4L } ?: 0L
-        Diag.log("AI request model=${Store.model.trim()} protocol=${Store.protocol} json=${jsonMode} image=${imageB64 != null} imageBytes~${imageBytes} bodyBytes=${requestBytes} bodyChars=${req.body?.toString()?.length ?: -1}")
+        Diag.log("AI request model=${Store.model.trim()} protocol=${Store.protocol} json=${jsonMode} image=${imageB64 != null} imageBytes~${imageBytes} bodyBytes=${requestBytes}")
         val resp = try {
             http.newCall(req).await()
         } catch (e: IOException) {
