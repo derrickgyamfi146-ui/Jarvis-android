@@ -62,7 +62,8 @@ fail {reason} - impossible or blocked
 
 RULES
 - Prefer direct actions (set_alarm, set_timer, open_settings, maps, open_url, web_search, create_event) over navigating through app screens.
-- Follow the PLAN, but adapt to what is actually on screen.
+- If a PLAN is supplied, follow it; otherwise decide the next step from the request and the current screen.
+- For a normal question or explanation, answer in done.summary without changing the phone.
 - Refer to elements only by the [id] numbers on the CURRENT screen. Ids change every step.
 - One action per step. History lines end with "screen changed" or "screen UNCHANGED". If a tap left the screen unchanged, it probably did not work: try something different.
 - Results marked UNVERIFIED (alarms, timers) are only requests. Check them on screen if you can; otherwise say "requested" in your summary, never "confirmed".
@@ -75,10 +76,9 @@ RULES
 - Keep the final summary short and in plain language.
 """.trimIndent()
 
-private val PLAN_SYSTEM = """
-You plan tasks for an AI that operates an Android phone. Reply with ONE JSON object only:
-{"understood":"<the goal in one sentence>","missing":"<ONE question for the user if essential information is missing or ambiguous (which contact, what amount, what time...), otherwise empty>","plan":["short step", ... max 8],"risky":["steps that will need the user's approval"]}
-Do not ask for things you can find out on the phone itself. Prefer direct actions (alarms, timers, maps, settings panels, calendar events) over navigating apps. Be conservative: if a person, amount, time or date is ambiguous, ask.
+private val CHAT_SYSTEM = """
+You are JARVIS, a helpful personal assistant in text-only chat mode. Answer normal questions directly, clearly and naturally. Do not output JSON.
+You do NOT have access to the phone screen and cannot tap, type, open apps or change settings in this mode. Never claim that you performed a phone action. If the user asks you to operate the phone, explain that Android Accessibility access and screen-text sharing must be enabled first. Keep ordinary answers concise and useful.
 """.trimIndent()
 
 object Agent {
@@ -147,11 +147,23 @@ object Agent {
             .takeLast(6)
             .joinToString("\n") { (if (it.role == Role.USER) "User: " else "Assistant: ") + it.text.take(300) }
         post(Role.USER, task)
+        if (!Store.ready()) {
+            post(Role.ERROR, "Finish setup in Settings: choose a model, add its API key and use a secure HTTPS URL.")
+            return
+        }
         val svc = AgentService.instance
-        if (svc == null) { post(Role.ERROR, "Turn on the Phone Agent accessibility service first."); return }
-        if (!Store.ready()) { post(Role.ERROR, "Finish setup in Settings: model, API key and a secure (https) URL."); return }
+        if (svc == null) {
+            startChatOnly(
+                task, convo,
+                "Chat-only mode: phone control is not enabled. On Android 13+, open Phone Agent app info → ⋮ → Allow restricted settings, then enable Phone Agent under Accessibility settings."
+            )
+            return
+        }
         if (!Store.screenSharingEnabled) {
-            post(Role.WARN, "Screen sharing is off. Open Settings and explicitly allow screen text to be sent to your selected AI provider before starting phone-control tasks.")
+            startChatOnly(
+                task, convo,
+                "Chat-only mode: screen-text sharing is off. You can still ask questions, but enable screen-text sharing in Settings before asking JARVIS to inspect or control apps."
+            )
             return
         }
         running.value = true
@@ -161,7 +173,7 @@ object Agent {
         job = scope.launch {
             val lock = acquireWakeLock(svc)
             try {
-                runLoop(svc, state, resume != null)
+                runLoop(svc, state)
             } catch (e: CancellationException) {
                 paused = state
                 post(Role.INFO, "Stopped. Say “continue” to pick up where I left off.")
@@ -178,6 +190,29 @@ object Agent {
                 svc.overlayHide(10_000)
             } finally {
                 try { if (lock?.isHeld == true) lock.release() } catch (_: Exception) {}
+                running.value = false
+            }
+        }
+    }
+
+    /** Answer ordinary questions even when the user has not enabled phone-control permissions. */
+    private fun startChatOnly(task: String, convo: String, modeNotice: String) {
+        post(Role.INFO, modeNotice)
+        running.value = true
+        job = scope.launch {
+            try {
+                val prompt = buildString {
+                    if (convo.isNotBlank()) append("RECENT CONVERSATION:\\n").append(convo).append('\\n')
+                    append("CURRENT USER MESSAGE:\\n").append(task)
+                }
+                val answer = Llm.complete(CHAT_SYSTEM, prompt)
+                post(Role.FINAL, answer)
+            } catch (e: CancellationException) {
+                post(Role.INFO, "Response stopped.")
+            } catch (e: Exception) {
+                val message = if (e is LlmException) e.message ?: "AI error" else "Unexpected error: ${e.javaClass.simpleName}"
+                post(Role.ERROR, message)
+            } finally {
                 running.value = false
             }
         }
@@ -233,57 +268,15 @@ object Agent {
         for (k in listOf("y", "y1", "y2")) if (a.has(k)) a.put(k, (a.optDouble(k) * sy).toInt())
     }
 
-    /** Returns true if the run should stop (a clarifying question was asked). */
-    private suspend fun planPhase(svc: AgentService, st: RunState): Boolean {
-        if (!Store.screenSharingEnabled) {
-            post(Role.WARN, "Screen sharing permission is off. The task has been stopped.")
-            svc.overlayStatus("Stopped: screen sharing disabled", false)
-            svc.overlayHide(8000)
-            return true
-        }
-        svc.overlayStatus("Understanding your request…", true)
-        val mem = Memory.relevant(st.task).joinToString("\n") { "- ${it.text}" }
-        val req = buildString {
-            append("REQUEST: ").append(st.task).append('\n')
-            if (st.convo.isNotBlank()) append("EARLIER CONVERSATION:\n").append(st.convo).append('\n')
-            append("NOW: ").append(nowString()).append('\n')
-            if (mem.isNotBlank()) append("USER'S SAVED NOTES:\n").append(mem).append('\n')
-        }
-        if (!Store.screenSharingEnabled) {
-            post(Role.WARN, "Screen sharing permission was withdrawn. No request was sent.")
-            svc.overlayStatus("Stopped: screen sharing disabled", false)
-            svc.overlayHide(8000)
-            return true
-        }
-        val obj = Util.parseJson(Llm.complete(PLAN_SYSTEM, req))
-        val missing = obj?.optString("missing").orEmpty().trim()
-        if (missing.isNotEmpty() && missing != "null") {
-            post(Role.FINAL, missing)
-            svc.overlayStatus("Question for you: ${missing.take(80)}", false)
-            svc.overlayHide(30_000)
-            return true
-        }
-        val arr = obj?.optJSONArray("plan")
-        if (arr != null) st.plan = (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.take(8)
-        if (st.plan.isNotEmpty()) {
-            post(Role.PLAN, obj?.optString("understood").orEmpty(), st.plan.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n"))
-        }
-        return false
-    }
-
-    private suspend fun runLoop(svc: AgentService, st: RunState, resumed: Boolean) {
+    private suspend fun runLoop(svc: AgentService, st: RunState) {
         val maxSteps = Store.maxSteps
         var bad = 0; var same = 0; var fails = 0
         var lastSig = ""
         var prevHash = 0
         var pendingIdx = -1
         var overlayChecked = false
-        svc.overlayStatus("Starting…", true)
-        if (!resumed) {
-            if (planPhase(svc, st)) return
-            svc.home()
-            delay(900)
-        }
+        // Start from the screen the user is currently viewing. No extra planner call or forced HOME jump.
+        svc.overlayStatus("Reading current screen…", true)
 
         var n = 0
         while (n < maxSteps) {
@@ -333,7 +326,7 @@ object Agent {
                 svc.overlayHide(8000)
                 return
             }
-            val obj = Util.parseJson(Llm.complete(SYSTEM, prompt, shot))
+            val obj = Util.parseJson(Llm.complete(SYSTEM, prompt, shot, jsonMode = true))
             if (obj == null) {
                 bad++
                 st.history.add("(your last reply was not valid JSON; reply with exactly one JSON object)")

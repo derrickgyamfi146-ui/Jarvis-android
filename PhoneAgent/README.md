@@ -15,6 +15,10 @@ The workflow runs unit tests, Android lint and a debug build. It does not publis
 
 In Settings, choose a provider, enter a model ID supported by that provider, add your own API key, and test the connection. API keys are stored in Android encrypted preferences and are sent only in the request to the endpoint you configured. Keep the repository private and never commit your API key or keystore.
 
+## Low-cost AI setup
+
+For a free starting option, select **OpenRouter Free** in Settings. Create a key at https://openrouter.ai/keys and use the prefilled `openrouter/free` model and OpenRouter URL. The router chooses an available free model automatically; provider rate and daily limits still apply.
+
 ## Privacy controls
 
 - Screen-text sharing is **off until you explicitly enable it** for the configured endpoint. Changing the endpoint requires consent again.

@@ -1,6 +1,7 @@
 package com.example.phoneagent
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -197,10 +198,18 @@ fun ChatScreen(onSettings: () -> Unit) {
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (!connected) {
                 SetupCard(
-                    "Turn on the accessibility service",
-                    "Phone Agent needs it to read the screen and tap, scroll and type for you. Everything runs on this phone; screen text is sent only to the AI provider you choose.\n\nIf the switch is greyed out on Android 13+: Settings → Apps → Phone Agent → ⋮ → Allow restricted settings.",
-                    "Open accessibility settings",
-                ) { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    "Enable phone-control access",
+                    "Step 1: open Phone Agent app info. On Android 13+, tap ⋮ → Allow restricted settings. Step 2: return here, open Accessibility settings and switch Phone Agent on. Android requires you to approve this manually; the app cannot grant itself access. You can still ask ordinary questions without this permission.",
+                    "Open app info",
+                    onClick = {
+                        val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.fromParts("package", ctx.packageName, null)
+                        }
+                        ctx.startActivity(appInfo)
+                    },
+                    secondaryButton = "Open accessibility settings",
+                    onSecondaryClick = { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                )
             }
             if (!ready) {
                 SetupCard("Connect an AI model", "Pick a model and paste your own API key.", "Open settings", onSettings)
@@ -237,7 +246,14 @@ fun ChatScreen(onSettings: () -> Unit) {
 }
 
 @Composable
-fun SetupCard(title: String, body: String, button: String, onClick: () -> Unit) {
+fun SetupCard(
+    title: String,
+    body: String,
+    button: String,
+    onClick: () -> Unit,
+    secondaryButton: String? = null,
+    onSecondaryClick: (() -> Unit)? = null,
+) {
     Card(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
@@ -247,7 +263,12 @@ fun SetupCard(title: String, body: String, button: String, onClick: () -> Unit) 
             Spacer(Modifier.height(6.dp))
             Text(body, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(10.dp))
-            Button(onClick = onClick) { Text(button) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onClick) { Text(button) }
+                if (secondaryButton != null && onSecondaryClick != null) {
+                    OutlinedButton(onClick = onSecondaryClick) { Text(secondaryButton) }
+                }
+            }
         }
     }
 }

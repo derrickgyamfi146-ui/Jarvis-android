@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -29,13 +30,13 @@ class LlmException(
 
 object Llm {
     private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .callTimeout(120, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(35, TimeUnit.SECONDS)
         .build()
     private val JSON_TYPE = "application/json".toMediaType()
-    private val RETRY_CODES = setOf(408, 409, 425, 429, 500, 502, 503, 504, 529)
+    private val RETRY_CODES = setOf(408, 425, 500, 502, 503, 504, 529)
 
     fun isOnline(): Boolean = try {
         val cm = Store.appContext.getSystemService(ConnectivityManager::class.java)
@@ -53,27 +54,38 @@ object Llm {
         })
     }
 
-    /** One stateless request with automatic retries on timeouts, rate limits and server overload. */
-    suspend fun complete(system: String, user: String, imageB64: String? = null): String {
+    /**
+     * One stateless request with a strict end-to-end deadline. Only transient network/server
+     * failures get one short retry. HTTP 429 is shown immediately so exhausted quotas are not
+     * retried for minutes.
+     */
+    suspend fun complete(
+        system: String,
+        user: String,
+        imageB64: String? = null,
+        jsonMode: Boolean = false,
+    ): String {
         UrlGuard.check(Store.baseUrl)?.let { throw LlmException(it) }
         val host = Store.baseUrl.trim().toHttpUrlOrNull()?.host.orEmpty()
         val local = host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "10.0.2.2"
-        if (!local && !isOnline()) throw LlmException("No internet connection. Connect to Wi-Fi or mobile data and say “continue”.")
-        var attempt = 0
-        while (true) {
-            attempt++
-            try {
-                return once(system, user, imageB64)
-            } catch (e: LlmException) {
-                if (!e.retryable || attempt >= 4) throw e
-                val wait = e.retryAfterMs ?: (1500L shl (attempt - 1))
-                Diag.log("AI request failed (${e.message?.take(80)}); retry $attempt in ${wait}ms")
-                delay(wait.coerceIn(500L, 30_000L))
+        if (!local && !isOnline()) throw LlmException("No internet connection. Connect to Wi-Fi or mobile data and try again.")
+        return withTimeoutOrNull(45_000L) {
+            var attempt = 0
+            while (true) {
+                attempt++
+                try {
+                    return@withTimeoutOrNull once(system, user, imageB64, jsonMode)
+                } catch (e: LlmException) {
+                    if (!e.retryable || attempt >= 2) throw e
+                    val wait = (e.retryAfterMs ?: 600L).coerceIn(200L, 800L)
+                    Diag.log("Transient AI request failure; one retry in ${wait}ms")
+                    delay(wait)
+                }
             }
-        }
+        } ?: throw LlmException("The AI provider did not answer within 45 seconds. Check your connection or try another model.")
     }
 
-    private suspend fun once(system: String, user: String, imageB64: String?): String {
+    private suspend fun once(system: String, user: String, imageB64: String?, jsonMode: Boolean): String {
         val base = Store.baseUrl.trim().trimEnd('/')
         val anthropic = Store.protocol == Protocol.ANTHROPIC
         val req: Request
@@ -113,6 +125,10 @@ object Llm {
                         .put(JSONObject().put("role", "system").put("content", system))
                         .put(JSONObject().put("role", "user").put("content", content))
                 )
+            // Let the OpenRouter free router choose a provider that supports JSON responses.
+            if (jsonMode && base.contains("openrouter.ai", ignoreCase = true)) {
+                body.put("response_format", JSONObject().put("type", "json_object"))
+            }
             val b = Request.Builder().url("$base/chat/completions")
             if (Store.apiKey.isNotBlank()) b.header("Authorization", "Bearer ${Store.apiKey.trim()}")
             req = b.post(body.toString().toRequestBody(JSON_TYPE)).build()
@@ -153,26 +169,36 @@ object Llm {
         }
     }
 
-    private fun errorMessage(code: Int, body: String): String {
-        val detail = try {
-            when (val e = JSONObject(body).opt("error")) {
-                is JSONObject -> e.optString("message")
-                is String -> e
-                else -> ""
-            }
-        } catch (_: Exception) { "" }
-        val hint = when (code) {
-            400 -> " The request was rejected; check the model ID."
-            401, 403 -> " Check your API key and that it has access to this model."
-            404 -> " Check the model ID and base URL."
-            413 -> " The request was too large."
-            429 -> " Rate limited or out of credit."
-            529, 503 -> " The provider is overloaded."
+    private fun errorMessage(code: Int, body: String): String =
+        providerErrorMessage(code, body, Store.apiKey.trim())
+}
+
+
+/** Provider-aware HTTP errors; a 429 can mean quota exhaustion OR a temporary rate limit. */
+internal fun providerErrorMessage(code: Int, body: String, apiKey: String = ""): String {
+    val detail = try {
+        when (val error = JSONObject(body).opt("error")) {
+            is JSONObject -> error.optString("message")
+            is String -> error
             else -> ""
         }
-        var msg = detail.ifBlank { body.take(160) }
-        val key = Store.apiKey.trim()
-        if (key.length > 6) msg = msg.replace(key, "***")
-        return "AI provider error $code: $msg.$hint"
+    } catch (_: Exception) { "" }
+    val evidence = (detail + " " + body).lowercase()
+    val hint = when {
+        code == 429 && listOf("quota", "billing", "insufficient_quota", "out of credit", "credit balance").any(evidence::contains) ->
+            " The provider reports that this project's quota or billing allowance is exhausted. Check the quota for the API project/key; retrying will not restore it."
+        code == 429 && listOf("rate limit", "rate_limit", "too many requests", "requests per minute", "tokens per minute", "rpm", "tpm").any(evidence::contains) ->
+            " The provider's request/token rate limit was reached. This does not necessarily mean the account has no credits; wait briefly or choose another model."
+        code == 429 ->
+            " The provider returned a quota/rate-limit response. This alone does not prove the account is out of credits; check the project's quota and model limits."
+        code == 400 -> " The request was rejected; check the model ID and request format."
+        code == 401 || code == 403 -> " Check the API key and whether it has access to this model."
+        code == 404 -> " Check the model ID and base URL."
+        code == 413 -> " The request was too large."
+        code == 529 || code == 503 -> " The provider is temporarily overloaded."
+        else -> ""
     }
+    var message = detail.ifBlank { body.take(160) }
+    if (apiKey.length > 6) message = message.replace(apiKey, "***")
+    return "AI provider error $code: $message.$hint"
 }

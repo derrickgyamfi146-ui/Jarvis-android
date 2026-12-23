@@ -19,6 +19,7 @@ data class Preset(
 )
 
 val PRESETS = listOf(
+    Preset("openrouter-free", "OpenRouter Free", Protocol.OPENAI, "https://openrouter.ai/api/v1", "openrouter/free", "Automatically selects an available free model; provider usage limits apply"),
     Preset("sonnet-5-6", "Claude Sonnet 5.6", Protocol.ANTHROPIC, "https://api.anthropic.com", "claude-sonnet-5-6", "Best balance of speed and skill (recommended)"),
     Preset("sonnet-5-5", "Claude Sonnet 5.5", Protocol.ANTHROPIC, "https://api.anthropic.com", "claude-sonnet-5-5", "Previous generation, still strong"),
     Preset("opus-5-6", "Claude Opus 5.6", Protocol.ANTHROPIC, "https://api.anthropic.com", "claude-opus-5-6", "Most capable, slower and pricier"),
@@ -30,7 +31,6 @@ val PRESETS = listOf(
     Preset("custom", "Custom endpoint", Protocol.OPENAI, "", "", "HTTPS server, or http://localhost (e.g. Ollama in Termux)"),
 )
 val CUSTOM_PRESET = PRESETS.lastIndex
-private val CLAUDE_COUNT = 5
 
 /** Encrypted on-device settings. API keys never leave the phone except in requests to your chosen provider. */
 object Store {
@@ -151,7 +151,8 @@ object Store {
     fun ready() = model.isNotBlank() && baseUrl.isNotBlank() && UrlGuard.check(baseUrl) == null &&
         (apiKey.isNotBlank() || preset == CUSTOM_PRESET)
 
-    fun modelLabel() = PRESETS[preset].label + if (model.isNotBlank() && preset >= CLAUDE_COUNT) " · $model" else ""
+    fun modelLabel() = PRESETS[preset].label +
+        if (model.isNotBlank() && protocol == Protocol.OPENAI) " · $model" else ""
 
     fun clearKey() {
         Agent.stop()
