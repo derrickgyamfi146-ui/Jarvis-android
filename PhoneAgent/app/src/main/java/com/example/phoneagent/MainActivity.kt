@@ -341,7 +341,7 @@ fun ChatScreen(onSettings: () -> Unit) {
                     }
                     Row(verticalAlignment = Alignment.Bottom) {
                     IconButton(enabled = !running, onClick = { attachmentPicker.launch(arrayOf("*/*")) }) { Icon(Icons.Filled.AttachFile, "Attach photo, video, audio or document") }
-                    IconButton(enabled = !running, onClick = { cameraPicker.launch(null) }) { Icon(Icons.Filled.PhotoCamera, "Take photo") }
+                    IconButton(enabled = !running, onClick = { cameraPicker.launch(Unit) }) { Icon(Icons.Filled.PhotoCamera, "Take photo") }
                     Column(Modifier.weight(1f)) {
                         OutlinedTextField(
                             value = input,
