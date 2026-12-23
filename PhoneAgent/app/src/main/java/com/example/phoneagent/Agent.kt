@@ -327,6 +327,11 @@ object Agent {
                 if (st.plan.isNotEmpty()) append("PLAN:\n").append(st.plan.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")).append('\n')
                 if (mem.isNotEmpty()) append("USER'S SAVED NOTES:\n").append(mem.joinToString("\n") { "[m${it.id}] ${it.text}" }).append('\n')
                 append("NOW: ").append(nowString()).append('\n')
+                st.attachment?.let { file ->
+                    append("ATTACHED FILE: ").append(file.name).append(" (").append(file.mime).append(").\n")
+                    file.textContent?.let { append("ATTACHED TEXT CONTENT:\n").append(it.take(24000)).append('\n') }
+                    if (file.imageB64 != null) append("The attached image is available to the model.\n")
+                }
                 if (sharing) {
                     append("SCREEN: app \"").append(snap.appLabel).append("\" (").append(snap.pkg).append("), ")
                     append(snap.width).append('x').append(snap.height).append(" px")
