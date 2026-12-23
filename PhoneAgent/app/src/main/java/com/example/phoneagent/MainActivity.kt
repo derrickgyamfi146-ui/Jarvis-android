@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -481,6 +482,33 @@ fun SectionTitle(t: String) {
     Text(t, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 20.dp, bottom = 6.dp))
 }
 
+@Composable
+private fun ModelPickerDialog(options: List<ModelOption>, query: String, onQuery: (String) -> Unit, onChoose: (ModelOption) -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Choose a model", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(value = query, onValueChange = onQuery, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("Search models") })
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.fillMaxWidth().height(390.dp)) {
+                    items(options.filter { it.id.contains(query, true) || it.name.contains(query, true) }, key = { it.id }) { option ->
+                        Column(Modifier.fillMaxWidth().clickable { onChoose(option) }.padding(vertical = 10.dp, horizontal = 4.dp)) {
+                            Text(option.name, fontWeight = FontWeight.Medium)
+                            Text(option.id, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (option.free) AssistChip(onClick = { onChoose(option) }, label = { Text("FREE") })
+                                if (option.images) AssistChip(onClick = { onChoose(option) }, label = { Text("IMAGES") })
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Close") }
+            }
+        }
+    }
+}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
@@ -495,6 +523,23 @@ fun SettingsScreen(onBack: () -> Unit) {
     var screenSharing by remember(preset, base) { mutableStateOf(Store.screenSharingEnabled) }
     var testing by remember { mutableStateOf(false) }
     var testMsg by remember { mutableStateOf("") }
+    var modelOptions by remember(preset) { mutableStateOf(Store.savedModelOptions()) }
+    var modelPickerOpen by remember { mutableStateOf(false) }
+    var modelSearch by remember { mutableStateOf("") }
+    var modelsLoading by remember { mutableStateOf(false) }
+    var modelListStatus by remember { mutableStateOf("Saved models available") }
+    LaunchedEffect(preset) {
+        modelsLoading = true
+        modelListStatus = "Loading provider models…" 
+        try {
+            val loaded = ModelCatalog.load()
+            modelOptions = loaded
+            modelListStatus = if (loaded.isEmpty()) "No compatible models found." else "Showing compatible models · " + loaded.size
+        } catch (_: Exception) {
+            modelOptions = Store.savedModelOptions()
+            modelListStatus = "Could not load models. Showing saved list."
+        } finally { modelsLoading = false }
+    }
 
     Scaffold(topBar = {
         TopAppBar(
@@ -508,11 +553,29 @@ fun SettingsScreen(onBack: () -> Unit) {
                 RadioRow(preset == i, p.label, p.hint) { Store.preset = i; preset = i; testMsg = "" }
             }
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = model, onValueChange = { model = it; Store.model = it },
-                label = { Text("Model ID") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Any model ID your provider supports. Pick one that accepts images if screenshots are on.") },
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Selected model", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(model.ifBlank { "Choose a model" }, style = MaterialTheme.typography.bodyLarge)
+                    Text(modelListStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(onClick = { modelSearch = ""; modelPickerOpen = true }) { Text("Browse") }
+                Spacer(Modifier.width(6.dp))
+                OutlinedButton(enabled = !modelsLoading, onClick = {
+                    modelsLoading = true
+                    scope.launch {
+                        try {
+                            val loaded = ModelCatalog.load()
+                            modelOptions = loaded
+                            modelListStatus = if (loaded.isEmpty()) "No compatible models found." else "Updated · " + loaded.size + " compatible models"
+                        } catch (_: Exception) {
+                            modelOptions = Store.savedModelOptions()
+                            modelListStatus = "Could not load models. Showing saved list."
+                        } finally { modelsLoading = false }
+                    }
+                }) { Text(if (modelsLoading) "…" else "Refresh") }
+            }
+            Text("The list filters for agent-compatible models. FREE and IMAGES labels describe provider metadata.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(
                 value = base, onValueChange = { base = it; Store.baseUrl = it },
                 label = { Text("Base URL") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -588,5 +651,8 @@ fun SettingsScreen(onBack: () -> Unit) {
             )
             Spacer(Modifier.height(32.dp))
         }
+    }
+    if (modelPickerOpen) {
+        ModelPickerDialog(modelOptions, modelSearch, { modelSearch = it }, { chosen -> model = chosen.id; Store.model = chosen.id; modelPickerOpen = false }, { modelPickerOpen = false })
     }
 }
