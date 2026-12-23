@@ -158,6 +158,7 @@ class AgentService : AccessibilityService() {
     // ---- overlay helpers ----
     fun overlayStatus(text: String, running: Boolean) { overlay?.status(text, running) }
     fun overlayHide(afterMs: Long = 0) { overlay?.hide(afterMs) }
+    fun overlayTap(x: Float, y: Float) { overlay?.tapAt(x, y) }
 
     fun home() { performGlobalAction(GLOBAL_ACTION_HOME) }
     fun overlayFailed(): Boolean = overlay?.failed == true
@@ -331,12 +332,15 @@ class AgentService : AccessibilityService() {
             chosen.getBoundsInScreen(parentBounds)
             if (!parentBounds.isEmpty) fallback = parentBounds
             val act = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
+            overlayTap(parentBounds.centerX().toFloat(), parentBounds.centerY().toFloat())
             if (chosen.performAction(act)) return true
         }
         // dispatchGesture is enabled in accessibility_service_config.xml. Use the row centre,
         // not the small title/avatar child centre, when ACTION_CLICK fails.
         if (fallback.isEmpty) n.getBoundsInScreen(fallback)
-        return !fallback.isEmpty && tap(fallback.centerX().toFloat(), fallback.centerY().toFloat(), if (long) 600 else 50)
+        if (fallback.isEmpty) return false
+        overlayTap(fallback.centerX().toFloat(), fallback.centerY().toFloat())
+        return tap(fallback.centerX().toFloat(), fallback.centerY().toFloat(), if (long) 600 else 50)
     }
 
     private fun startIntent(i: Intent): String {

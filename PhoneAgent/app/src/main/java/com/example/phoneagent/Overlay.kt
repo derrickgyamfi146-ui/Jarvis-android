@@ -4,6 +4,12 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.os.SystemClock
+import android.view.View
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -25,6 +31,7 @@ import kotlin.math.abs
 class Overlay(private val svc: AccessibilityService) {
     private val wm = svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val h = Handler(Looper.getMainLooper())
+    private var glow: GlowView? = null
     private var bar: LinearLayout? = null
     private var barText: TextView? = null
     private var barBtn: TextView? = null
@@ -67,6 +74,92 @@ class Overlay(private val svc: AccessibilityService) {
             Diag.log("openChat blocked: ${e.javaClass.simpleName}")
             barText?.text = "Android blocked opening the chat. Open Phone Agent from your app list."
         }
+    }
+
+    private inner class GlowView(context: Context) : View(context) {
+        private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val cursorPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        var running = false
+        var cursorX = -1f
+        var cursorY = -1f
+        var ripple = 0f
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (!running) return
+            val edge = dp(34).toFloat()
+            val blue = 0x553B9FE8
+            val clear = 0x003B9FE8
+            edgePaint.shader = LinearGradient(0f, 0f, 0f, edge, blue, clear, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, width.toFloat(), edge, edgePaint)
+            edgePaint.shader = LinearGradient(0f, height.toFloat(), 0f, height - edge, blue, clear, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, height - edge, width.toFloat(), height.toFloat(), edgePaint)
+            edgePaint.shader = LinearGradient(0f, 0f, edge, 0f, blue, clear, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, edge, height.toFloat(), edgePaint)
+            edgePaint.shader = LinearGradient(width.toFloat(), 0f, width - edge, 0f, blue, clear, Shader.TileMode.CLAMP)
+            canvas.drawRect(width - edge, 0f, width.toFloat(), height.toFloat(), edgePaint)
+            edgePaint.shader = null
+            if (cursorX >= 0f && cursorY >= 0f) {
+                cursorPaint.color = 0xCCB7E9FF.toInt()
+                cursorPaint.style = Paint.Style.STROKE
+                cursorPaint.strokeWidth = dp(2).toFloat()
+                canvas.drawCircle(cursorX, cursorY, dp(10).toFloat(), cursorPaint)
+                cursorPaint.color = 0x443B9FE8
+                cursorPaint.style = Paint.Style.FILL
+                canvas.drawCircle(cursorX, cursorY, dp(6).toFloat(), cursorPaint)
+                cursorPaint.color = 0x883B9FE8.toInt()
+                cursorPaint.style = Paint.Style.STROKE
+                cursorPaint.strokeWidth = dp(2).toFloat()
+                canvas.drawCircle(cursorX, cursorY, dp(12).toFloat() + ripple, cursorPaint)
+            }
+        }
+    }
+
+    private fun ensureGlow() {
+        if (glow != null) return
+        try {
+            val view = GlowView(svc).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                contentDescription = null
+            }
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT,
+            ).apply { gravity = Gravity.TOP or Gravity.START }
+            wm.addView(view, lp)
+            glow = view
+        } catch (e: Exception) {
+            Diag.log("activity indicator unavailable: ${e.javaClass.simpleName}")
+        }
+    }
+
+    fun tapAt(x: Float, y: Float) {
+        h.post {
+            ensureGlow()
+            glow?.let {
+                it.cursorX = x; it.cursorY = y; it.ripple = 0f; it.invalidate()
+                val start = SystemClock.uptimeMillis()
+                val tick = object : Runnable {
+                    override fun run() {
+                        val elapsed = SystemClock.uptimeMillis() - start
+                        it.ripple = (elapsed / 24f).coerceAtMost(dp(22).toFloat())
+                        it.invalidate()
+                        if (elapsed < 520 && glow === it) h.postDelayed(this, 24)
+                    }
+                }
+                h.post(tick)
+            }
+        }
+    }
+
+    private fun setWorking(active: Boolean) {
+        if (active) { ensureGlow(); glow?.let { it.running = true; it.invalidate() } }
+        else glow?.let { it.running = false; it.invalidate() }
     }
 
     private fun build() {
@@ -132,6 +225,7 @@ class Overlay(private val svc: AccessibilityService) {
 
     fun status(text: String, running: Boolean) {
         h.post {
+            setWorking(running)
             hideTask?.let { h.removeCallbacks(it) }
             if (bar == null) build()
             val b = bar ?: return@post
@@ -150,7 +244,7 @@ class Overlay(private val svc: AccessibilityService) {
     }
 
     fun hide(afterMs: Long) {
-        val task = Runnable { remove(bar); bar = null; barText = null; barBtn = null; barLp = null }
+        val task = Runnable { remove(bar); bar = null; barText = null; barBtn = null; barLp = null; remove(glow); glow = null }
         hideTask?.let { h.removeCallbacks(it) }
         hideTask = task
         h.postDelayed(task, afterMs)
