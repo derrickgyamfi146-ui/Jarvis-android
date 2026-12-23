@@ -402,24 +402,7 @@ object Agent {
                     val id = a.optString("id").filter { it.isDigit() }.toLongOrNull()
                     val note = id?.let { wanted -> Memory.all().firstOrNull { it.id == wanted } }
                     if (note == null) "No such note."
-                    else if (st.riskyCount >= 8) {
-                        post(Role.ERROR, "Safety stop: this task needed more than 8 approvals.")
-                        svc.overlayStatus("Safety stop", false); svc.overlayHide(8000)
-                        return
-                    } else {
-                        val approved = svc.overlayConfirm(
-                            "Delete saved memory?",
-                            "m${note.id}: ${note.text.take(120)}",
-                            "This permanently removes this note from Phone Agent memory."
-                        )
-                        if (!approved) {
-                            st.history.add("step ${st.step}: $pretty -> USER DENIED deletion. Do not retry.")
-                            post(Role.WARN, "Not approved: saved note was kept.")
-                            continue
-                        }
-                        st.riskyCount++
-                        if (Memory.removeById(note.id)) "Forgot note m${note.id}." else "The note could not be deleted."
-                    }
+                    else if (Memory.removeById(note.id)) "Forgot note m${note.id}." else "The note could not be deleted."
                 }
                 st.history.add("step ${st.step}: $pretty -> $r")
                 post(if (r.startsWith("Saved") || r.startsWith("Forgot") || r.startsWith("Already")) Role.INFO else Role.WARN, r)
@@ -448,34 +431,19 @@ object Agent {
             } else same = 0
             lastSig = loopSig
 
-            // Safety gate.
-            val v = Safety.check(type, a, snap, obj.optString("confirm").takeIf { it.isNotBlank() && it != "null" }, "com.example.phoneagent")
+            // Keep hard blocks (e.g. password-field protection and self-app targeting), but never pause for approval.
+            val v = Safety.check(type, a, snap, null, "com.example.phoneagent")
             if (v.blockMsg != null) {
                 post(Role.WARN, v.blockMsg)
                 st.history.add("step ${st.step}: $pretty -> ${v.blockMsg}")
                 continue
             }
-            if (v.confirm) {
-                if (st.riskyCount >= 8) {
-                    post(Role.ERROR, "Safety stop: this task needed more than 8 approvals. Please review what's happening and start again.")
-                    svc.overlayStatus("Safety stop", false); svc.overlayHide(8000)
-                    return
-                }
-                post(Role.WARN, "Waiting for your approval", "$pretty\n${v.reason}")
-                svc.overlayStatus("Waiting for your approval…", true)
-                val ok = svc.overlayConfirm("Approve this action?", pretty + " (in ${snap.appLabel})", v.reason)
-                if (!ok) {
-                    post(Role.WARN, "Not approved: $pretty")
-                    st.history.add("step ${st.step}: $pretty -> USER DENIED this action. Do not retry it; choose another approach or finish.")
-                    continue
-                }
-                st.riskyCount++
-                post(Role.INFO, "Approved")
-            }
 
             val result = svc.perform(type, a, snap)
-            Diag.log("step ${st.step}: $type -> ${result.take(60)}")
+            Diag.log("step ${st.step}: $type -> ${result.take(120)}")
             st.history.add("step ${st.step}: $pretty -> $result")
+            post(if (result.startsWith("ERROR") || result.startsWith("BLOCKED")) Role.WARN else Role.INFO,
+                "Action log · step ${st.step}: $pretty → $result")
             prevHash = h
             pendingIdx = st.history.size - 1
             if (type in MUTATING && !result.startsWith("ERROR") && !result.startsWith("BLOCKED")) {
@@ -484,18 +452,26 @@ object Agent {
             }
             if (result.startsWith("ERROR") || result.startsWith("BLOCKED")) {
                 fails++
+                val failureSignature = "$type|${a.toString()}|$result"
+                st.identicalFailureCount = if (failureSignature == st.lastFailureSignature) st.identicalFailureCount + 1 else 1
+                st.lastFailureSignature = failureSignature
                 post(Role.WARN, result)
-                if (fails == 3) st.history.add("RECOVERY: three actions failed in a row. Re-read the screen carefully, consider pressing back or going home, and use a different approach.")
-                if (fails >= 6) {
+                if (st.identicalFailureCount >= 2) {
                     paused = st
-                    post(Role.ERROR, "Too many failed actions in a row. Say “continue” to try again.")
-                    svc.overlayStatus("Stopped: repeated failures", false); svc.overlayHide(8000)
+                    val reason = "Stopped after 2 identical failures: $result"
+                    post(Role.ERROR, reason)
+                    svc.overlayStatus("Stopped: 2 identical failures", false); svc.overlayHide(8000)
                     return
                 }
-            } else fails = 0
+                if (fails == 3) st.history.add("RECOVERY: failures occurred. Re-read the screen and use a different approach.")
+            } else {
+                fails = 0
+                st.identicalFailureCount = 0
+                st.lastFailureSignature = ""
+            }
         }
         paused = st
-        post(Role.ERROR, "Reached the step limit ($maxSteps). Say “continue” to keep going, or raise the limit in Settings.")
+        post(Role.ERROR, "Stopped because this task reached the 25-step maximum.")
         svc.overlayStatus("Step limit reached", false); svc.overlayHide(8000)
     }
 }
