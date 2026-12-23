@@ -431,6 +431,14 @@ object Agent {
             } else same = 0
             lastSig = loopSig
 
+            // A screen or message can never authorize a phone call; the typed task must explicitly request one.
+            if (type == "call" && !Regex("(?i)\\b(call|dial|ring)\\b").containsMatchIn(st.task)) {
+                val reason = "BLOCKED: a call was not explicitly requested in your typed task."
+                post(Role.WARN, reason)
+                st.history.add("step ${st.step}: $pretty -> $reason")
+                continue
+            }
+
             // Keep hard blocks (e.g. password-field protection and self-app targeting), but never pause for approval.
             val v = Safety.check(type, a, snap, null, "com.example.phoneagent")
             if (v.blockMsg != null) {
