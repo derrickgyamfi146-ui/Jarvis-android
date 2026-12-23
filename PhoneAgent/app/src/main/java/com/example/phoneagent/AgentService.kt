@@ -153,10 +153,11 @@ class AgentService : AccessibilityService() {
         val nodes = HashMap<Int, AccessibilityNodeInfo>()
 
         fun descText(n: AccessibilityNodeInfo, depth: Int): String {
-            if (depth > 3) return ""
+            if (depth > 3 || n.isPassword) return ""
             val parts = ArrayList<String>()
             for (i in 0 until n.childCount) {
                 val c = n.getChild(i) ?: continue
+                if (c.isPassword) continue
                 val t = (c.text ?: c.contentDescription)?.toString()?.trim().orEmpty()
                 if (t.isNotEmpty()) parts.add(t)
                 else descText(c, depth + 1).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
