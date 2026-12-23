@@ -4,12 +4,54 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 
 object Util {
-    /** Extracts the first {...} JSON object from a model reply (tolerates code fences and chatter). */
+    /** Extracts one complete JSON object, tolerating Markdown fences and surrounding text. */
     fun parseJson(raw: String): JSONObject? {
-        val s = raw.indexOf('{')
-        val e = raw.lastIndexOf('}')
-        if (s < 0 || e <= s) return null
-        return try { JSONObject(raw.substring(s, e + 1)) } catch (_: Exception) { null }
+        val source = raw.trim().removePrefix("```json").removePrefix("```")
+            .removeSuffix("```").trim()
+        var start = source.indexOf('{')
+        while (start >= 0) {
+            var depth = 0
+            var quoted = false
+            var escaped = false
+            for (i in start until source.length) {
+                val ch = source[i]
+                if (quoted) {
+                    if (escaped) escaped = false
+                    else if (ch == '\\\\') escaped = true
+                    else if (ch == '"') quoted = false
+                } else {
+                    when (ch) {
+                        '"' -> quoted = true
+                        '{' -> depth++
+                        '}' -> {
+                            depth--
+                            if (depth == 0) {
+                                try { return JSONObject(source.substring(start, i + 1)) } catch (_: Exception) { break }
+                            }
+                        }
+                    }
+                }
+            }
+            start = source.indexOf('{', start + 1)
+        }
+        return null
+    }
+
+    /** Converts model JSON into safe UI text. Internal reasoning is never returned. */
+    fun safeChatText(raw: String): String {
+        val obj = parseJson(raw)
+        if (obj != null) {
+            val action = obj.optJSONObject("action") ?: obj
+            return when (action.optString("type")) {
+                "ask_user" -> action.optString("question").trim()
+                "done" -> action.optString("summary").trim()
+                "fail" -> action.optString("reason").trim()
+                else -> ""
+            }
+        }
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("{") || trimmed.startsWith("```")) return ""
+        return trimmed
     }
 
     /** "btn_sendMessage" -> "btn send Message" so keyword checks can see view IDs. */
