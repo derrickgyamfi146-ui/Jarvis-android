@@ -279,7 +279,7 @@ object Agent {
     }
 
     private suspend fun runLoop(svc: AgentService, st: RunState) {
-        val maxSteps = minOf(Store.maxSteps.coerceAtLeast(1), 25)
+        val maxSteps = 25
         var bad = 0; var same = 0; var fails = 0
         var lastSig = ""
         var prevHash = 0
@@ -288,9 +288,7 @@ object Agent {
         // Start from the screen the user is currently viewing. No extra planner call or forced HOME jump.
         svc.overlayStatus("Reading current screen…", true)
 
-        var n = 0
-        while (n < maxSteps) {
-            n++
+        while (st.step < maxSteps) {
             st.step++
             currentCoroutineContext().ensureActive()
             svc.overlayStatus("Step ${st.step} · reading the screen…", true)
