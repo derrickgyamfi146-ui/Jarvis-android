@@ -95,8 +95,10 @@ object Agent {
     private val RESUME = Regex("(?i)\\s*(continue|resume|keep going|go on|carry on|try again)[.!]?\\s*")
     private val ONCE = setOf("call", "set_alarm", "set_timer", "create_event")
     private val MUTATING = setOf("click", "long_click", "type", "swipe", "call", "set_alarm", "set_timer", "create_event")
-    private val PHONE_TASK = Regex("(?i)\\b(open|launch|switch to|tap|click|press|hold|long press|type|enter|scroll|swipe|read (the )?screen|what is on (the )?screen|call|dial|phone|send (a )?(text|message)|reply|post|share|set (an )?alarm|set (a )?timer|turn on|turn off|enable|disable|navigate|open (the )?camera|open (my )?gallery)\\b")
-    private fun isPhoneTask(task: String): Boolean = PHONE_TASK.containsMatchIn(task)
+    private val PHONE_TASK = Regex("(?i)\\\\b(open|launch|switch to|tap|click|press|hold|long press|type|enter|scroll|swipe|read (the )?screen|call|dial|ring|send (a )?(text|message)|reply|post|share|set (an )?alarm|set (a )?timer|turn on|turn off|enable|disable|navigate|open (the )?camera|open (my )?gallery)\\\\b")
+    private val EXPLANATION_REQUEST = Regex("(?i)^\\\\s*(how|why|what|when|where|explain|teach|define|describe|tell me about)\\\\b")
+    private fun isPhoneTask(task: String): Boolean =
+        !EXPLANATION_REQUEST.containsMatchIn(task) && PHONE_TASK.containsMatchIn(task)
     private val EXPLICIT_MEMORY_SAVE = Regex(
         "(?i)\\b(remember that|remember this|save (this |that )?to memory|store (this |that )?in memory|keep this in mind|note this down)\\b"
     )
