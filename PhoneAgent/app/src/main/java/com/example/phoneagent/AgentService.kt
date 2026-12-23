@@ -423,7 +423,7 @@ class AgentService : AccessibilityService() {
                 val x = a.optDouble("x", -1.0); val y = a.optDouble("y", -1.0)
                 if (x < 0 || y < 0 || x >= snap.width || y >= snap.height) return "ERROR: tap coordinates are outside the screen"
                 val live = snapshot()
-                if (live.pkg != snap.pkg || live.pkg == "com.example.phoneagent") {
+                if (live.pkg != snap.pkg) {
                     return "ERROR: the requested app is not in the foreground. No tap was made."
                 }
                 val fresh = live.elements.filter { it.rect.contains(x.toInt(), y.toInt()) && (it.label.isNotBlank() || it.viewId.isNotBlank()) }
@@ -450,7 +450,7 @@ class AgentService : AccessibilityService() {
                 if (a.has("id")) {
                     val expected = snap.element(a.optInt("id")) ?: return "ERROR: no element [${a.optInt("id")}]"
                     val live = snapshot()
-                    if (live.pkg != snap.pkg || live.pkg == "com.example.phoneagent") {
+                    if (live.pkg != snap.pkg) {
                         return "ERROR: the requested app is not in the foreground. Nothing was typed."
                     }
                     val matches = if (expected.viewId.isNotBlank()) {
