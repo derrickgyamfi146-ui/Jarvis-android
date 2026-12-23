@@ -56,7 +56,7 @@ create_event {title, start "YYYY-MM-DD HH:mm", end?, location?, notes?} - opens 
 open_url {url} | web_search {query}
 maps {query, navigate? (bool)}
 open_settings {panel: wifi|bluetooth|airplane|display|sound|battery|location|apps|storage|date|language|nfc|vpn|accessibility|main}
-open_gallery | open_camera
+open_gallery | open_camera | share_file - share the attached file through Android's share sheet
 remember {text} - save a short fact to the user's notebook. ONLY when the user explicitly asks you to remember something or states a lasting preference. Never secrets.
 forget {id} - remove a note by its id (like m3)
 ask_user {question} - when you need information or a choice only the user can give
@@ -212,8 +212,12 @@ object Agent {
                 val prompt = buildString {
                     if (convo.isNotBlank()) append("RECENT CONVERSATION:\n").append(convo).append('\n')
                     append("CURRENT USER MESSAGE:\n").append(task)
+                    attachment?.let { file ->
+                        append("\nATTACHED FILE: ").append(file.name).append(" (").append(file.mime).append(")\n")
+                        file.textContent?.let { append("FILE TEXT CONTENT:\n").append(it.take(24000)).append('\n') }
+                    }
                 }
-                val answer = Llm.complete(CHAT_SYSTEM, prompt)
+                val answer = Llm.complete(CHAT_SYSTEM, prompt, attachment?.imageB64)
                 var safe = Util.safeChatText(answer)
                 if (safe.isBlank()) {
                     val retry = Llm.complete(
@@ -383,7 +387,11 @@ object Agent {
                 svc.overlayStatus("Couldn't finish: ${r.take(80)}", false); svc.overlayHide(12_000)
                 return
             }
-            if (type == "share_file" && st.attachment == null) {\n                post(Role.WARN, "Attach a file first, then ask me to share it.")\n                st.history.add("step ${st.step}: share_file -> BLOCKED: no attachment")\n                continue\n            }\n            if (type == "remember" || type == "forget") {
+            if (type == "share_file" && st.attachment == null) {
+                post(Role.WARN, "Attach a file first, then ask me to share it.")
+                st.history.add("step ${st.step}: share_file -> BLOCKED: no attachment")
+                continue
+            }\n            if (type == "remember" || type == "forget") {
                 if (type == "remember" && !EXPLICIT_MEMORY_SAVE.containsMatchIn(st.task)) {
                     val r = "Memory is saved only when you explicitly ask me to save a note."
                     st.history.add("step ${st.step}: $pretty -> BLOCKED: no explicit memory request")
