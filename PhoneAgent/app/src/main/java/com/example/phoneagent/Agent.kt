@@ -433,10 +433,11 @@ object Agent {
 
             // A screen or message can never authorize a phone call; the typed task must explicitly request one.
             if (type == "call" && !Regex("(?i)\\b(call|dial|ring)\\b").containsMatchIn(st.task)) {
-                val reason = "BLOCKED: a call was not explicitly requested in your typed task."
-                post(Role.WARN, reason)
-                st.history.add("step ${st.step}: $pretty -> $reason")
-                continue
+                val reason = "Stopped: a call was not explicitly requested in your typed task."
+                paused = st
+                post(Role.ERROR, reason)
+                svc.overlayStatus("Stopped: call not requested", false); svc.overlayHide(8000)
+                return
             }
 
             // Keep hard blocks (e.g. password-field protection and self-app targeting), but never pause for approval.
