@@ -3,9 +3,6 @@ name: Build Phone Agent
 on:
   push:
     branches: [main]
-    paths:
-      - 'PhoneAgnt.zip'
-      - '.github/workflows/android.yml'
   workflow_dispatch:
 
 permissions:
@@ -17,66 +14,65 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ !contains(github.event.head_commit.message, 'Install Phone Agent source after successful build') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
       - name: Install Android SDK packages
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses >/dev/null || true
           "$SDKM" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Extract and validate Phone Agent
+      - name: Extract and locate Android project
+        shell: bash
         run: |
-          unzip -q PhoneAgnt.zip
-          test -f PhoneAgent/settings.gradle.kts
-          test -f PhoneAgent/app/build.gradle.kts
-          test -d PhoneAgent/app/src
-
+          set -euo pipefail
+          test -f PhoneAgnt.zip
+          mkdir extracted
+          unzip -q PhoneAgnt.zip -d extracted
+          SETTINGS="$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
+          test -n "$SETTINGS" || { echo "No Gradle settings file found in PhoneAgnt.zip"; find extracted -maxdepth 3 -type f | head -100; exit 1; }
+          PROJECT_DIR="$(dirname "$SETTINGS")"
+          test -f "$PROJECT_DIR/app/build.gradle" -o -f "$PROJECT_DIR/app/build.gradle.kts"
+          test -d "$PROJECT_DIR/app/src"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Android project located at $PROJECT_DIR"
       - name: Run unit tests
-        working-directory: PhoneAgent
-        run: gradle testDebugUnitTest --no-daemon --stacktrace
-
+        run: gradle -p "$PROJECT_DIR" testDebugUnitTest --no-daemon --stacktrace
       - name: Build debug APK
-        working-directory: PhoneAgent
-        run: gradle assembleDebug --no-daemon --stacktrace
-
+        run: gradle -p "$PROJECT_DIR" assembleDebug --no-daemon --stacktrace
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: Phone-Agent-debug-APK
-          path: PhoneAgent/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-
-      - name: Replace old repository source with the new project
+      - name: Replace old repository source after successful build
+        shell: bash
         run: |
-          cp -a PhoneAgent /tmp/PhoneAgent-source
-          cp -f make-keystore.sh /tmp/PhoneAgent-source/make-keystore.sh
+          set -euo pipefail
+          cp -a "$PROJECT_DIR" /tmp/PhoneAgent-source
+          if [ -f make-keystore.sh ]; then cp -f make-keystore.sh /tmp/PhoneAgent-source/make-keystore.sh; fi
           find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
           cp -a /tmp/PhoneAgent-source/. .
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "Replace old Jarvis source with Phone Agent"
+            git commit -m "Install Phone Agent source after successful build"
             git push origin HEAD:main
-          else
-            echo "The Phone Agent source is already current."
           fi
