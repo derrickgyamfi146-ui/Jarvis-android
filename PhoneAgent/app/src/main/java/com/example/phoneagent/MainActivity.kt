@@ -95,6 +95,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -146,6 +147,7 @@ fun ChatScreen(onSettings: () -> Unit) {
     val msgs by Agent.messages.collectAsState()
     val running by Agent.running.collectAsState()
     val connected by AgentService.connected.collectAsState()
+    val accessibilityEnabled by AgentService.accessibilityEnabled.collectAsState()
     val rev by Store.rev.collectAsState()
     val ready = remember(rev) { Store.ready() }
     val screenSharing = remember(rev) { Store.screenSharingEnabled }
@@ -159,6 +161,12 @@ fun ChatScreen(onSettings: () -> Unit) {
         callPermissionGranted = it
     }
     val list = rememberLazyListState()
+    LaunchedEffect(ctx) {
+        while (true) {
+            AgentService.refreshStatus(ctx)
+            delay(1000)
+        }
+    }
     LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.lastIndex) }
 
     Scaffold(
@@ -218,19 +226,12 @@ fun ChatScreen(onSettings: () -> Unit) {
                     onClick = { callPermissionLauncher.launch(Manifest.permission.CALL_PHONE) },
                 )
             }
-            if (!connected) {
+            if (!accessibilityEnabled || !connected) {
                 SetupCard(
-                    "Enable phone-control access",
-                    "Step 1: open Phone Agent app info. On Android 13+, tap ⋮ → Allow restricted settings. Step 2: return here, open Accessibility settings and switch Phone Agent on. Android requires you to approve this manually; the app cannot grant itself access. You can still ask ordinary questions without this permission.",
-                    "Open app info",
-                    onClick = {
-                        val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.fromParts("package", ctx.packageName, null)
-                        }
-                        ctx.startActivity(appInfo)
-                    },
-                    secondaryButton = "Open accessibility settings",
-                    onSecondaryClick = { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                    "Accessibility is off or disconnected",
+                    "Phone Agent needs its Accessibility service to control apps. Enable it in Android settings, then return here.",
+                    "Enable Accessibility",
+                    onClick = { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                 )
             }
             if (!ready) {
@@ -239,7 +240,7 @@ fun ChatScreen(onSettings: () -> Unit) {
             if (ready && !screenSharing) {
                 SetupCard(
                     "Allow screen text sharing",
-                    "Phone Agent needs your permission to send on-screen text to the AI endpoint selected in Settings. No phone-control task will start until you enable this.",
+                    "Screen text stays private while this is off. Direct actions that do not need screen content, such as opening an installed app, can still work.",
                     "Review privacy settings",
                     onSettings,
                 )
@@ -468,7 +469,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Allow screen text to be sent to this AI provider")
-                    Text("Required for phone control. Consent is saved for this endpoint only and can be withdrawn here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Optional for screen-aware tasks. Consent is saved for this endpoint only and can be withdrawn here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = screenSharing, onCheckedChange = { screenSharing = it; Store.screenSharingEnabled = it })
             }
