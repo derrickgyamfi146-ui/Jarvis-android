@@ -16,13 +16,11 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
 import kotlin.math.abs
 
 /**
- * Status bar + approval dialog drawn above other apps by the accessibility service (needs no extra permission).
- * If Android refuses to draw it, approvals fail closed (treated as "Deny").
+ * Persistent status bar and Stop control drawn above other apps by the accessibility service (needs no extra permission).
+ * If Android refuses to draw it, the in-app Stop control remains available.
  */
 class Overlay(private val svc: AccessibilityService) {
     private val wm = svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -158,54 +156,4 @@ class Overlay(private val svc: AccessibilityService) {
         h.postDelayed(task, afterMs)
     }
 
-    /** Approval dialog above whatever app is open. Auto-denies after 60 s, and denies if it cannot be shown. */
-    suspend fun confirm(title: String, action: String, reason: String): Boolean =
-        suspendCancellableCoroutine { c ->
-            h.post {
-                if (!c.isActive) return@post
-                try {
-                    val box = LinearLayout(svc).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(dp(20), dp(20), dp(20), dp(16))
-                        background = shape(Color.WHITE, 24)
-                    }
-                    fun tv(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(svc).apply {
-                        text = s; textSize = size; setTextColor(color)
-                        if (bold) typeface = Typeface.DEFAULT_BOLD
-                        setPadding(0, 0, 0, dp(8))
-                    }
-                    box.addView(tv(title, 18f, 0xFF202124.toInt(), true))
-                    box.addView(tv(action, 15f, 0xFF202124.toInt()))
-                    if (reason.isNotBlank()) box.addView(tv(reason, 13f, 0xFFB06000.toInt()))
-                    val btns = LinearLayout(svc).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
-                    val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                        .apply { leftMargin = dp(8) }
-                    var done = false
-                    fun finish(v: Boolean) {
-                        if (done) return
-                        done = true
-                        remove(box)
-                        if (c.isActive) c.resume(v)
-                    }
-                    btns.addView(pill("Stop task", 0xFF5F6368.toInt()) { finish(false); Agent.stop() }, lp)
-                    btns.addView(pill("Deny", 0xFF80868B.toInt()) { finish(false) }, lp)
-                    btns.addView(pill("Allow", 0xFF1A73E8.toInt()) { finish(true) }, lp)
-                    box.addView(btns)
-                    val wl = WindowManager.LayoutParams(
-                        svc.resources.displayMetrics.widthPixels - dp(40),
-                        WindowManager.LayoutParams.WRAP_CONTENT,
-                        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_DIM_BEHIND or
-                            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
-                        PixelFormat.TRANSLUCENT,
-                    ).apply { gravity = Gravity.CENTER; dimAmount = 0.5f }
-                    wm.addView(box, wl)
-                    h.postDelayed({ finish(false) }, 60_000)
-                    c.invokeOnCancellation { h.post { done = true; remove(box) } }
-                } catch (e: Exception) {
-                    Diag.log("approval dialog failed: ${e.javaClass.simpleName}; denying")
-                    if (c.isActive) c.resume(false)
-                }
-            }
-        }
 }
