@@ -410,8 +410,6 @@ fun SettingsScreen(onBack: () -> Unit) {
     var showKey by remember { mutableStateOf(false) }
     var vision by remember(preset, base) { mutableStateOf(Store.vision) }
     var screenSharing by remember(preset, base) { mutableStateOf(Store.screenSharingEnabled) }
-    var steps by remember { mutableIntStateOf(Store.maxSteps) }
-    var approval by remember { mutableIntStateOf(Store.approval) }
     var testing by remember { mutableStateOf(false) }
     var testMsg by remember { mutableStateOf("") }
 
@@ -483,12 +481,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Switch(checked = vision, enabled = screenSharing, onCheckedChange = { vision = it; Store.vision = it })
             }
             Spacer(Modifier.height(12.dp))
-            Text("Maximum steps per task: $steps")
-            Slider(value = steps.toFloat(), onValueChange = { steps = it.toInt(); Store.maxSteps = steps }, valueRange = 10f..60f)
-
-            SectionTitle("Approvals")
-            RadioRow(approval == 0, "Smart (recommended)", "Ask before payments, deleting, sending, sharing, calls and security changes") { approval = 0; Store.approval = 0 }
-            RadioRow(approval == 1, "Ask before every tap and keystroke", "Slowest, safest") { approval = 1; Store.approval = 1 }
+            SectionTitle("Task limits")
+            Text("Maximum 25 actions per task. Stops after 2 identical failures.")
+            Spacer(Modifier.height(8.dp))
 
             MemorySection()
             DiagnosticsSection()
