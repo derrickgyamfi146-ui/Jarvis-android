@@ -32,6 +32,13 @@ class LlmException(
 ) : Exception(msg)
 
 object Llm {
+    private val PHONE_TOOL_INDEX = """
+PHONE AGENT PHONE-CONTROL TOOLS (include these capabilities in every model request):
+click, long_click, type, scroll, swipe, back, home, recents, notifications, quick_settings, wait,
+open_app, call, set_alarm, set_timer, create_event, open_url, web_search, maps, open_settings,
+open_gallery, open_camera, remember, forget, ask_user, done, fail.
+Return a single JSON action object when the phone-control loop requests an action. Use open_app with the app's visible name or package name. Never claim an action happened without its actual tool result.
+""".trimIndent()
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -68,6 +75,11 @@ object Llm {
         imageB64: String? = null,
         jsonMode: Boolean = false,
     ): String {
+        val requestSystem = if (system.contains("open_app") && system.contains("click") && system.contains("done")) {
+            system
+        } else {
+            system + "\n\n" + PHONE_TOOL_INDEX
+        }
         UrlGuard.check(Store.baseUrl)?.let { throw LlmException(it) }
         val host = Store.baseUrl.trim().toHttpUrlOrNull()?.host.orEmpty()
         val local = host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "10.0.2.2"
@@ -76,7 +88,7 @@ object Llm {
             var retry = 0
             while (true) {
                 try {
-                    return@withTimeoutOrNull once(system, user, imageB64, jsonMode)
+                    return@withTimeoutOrNull once(requestSystem, user, imageB64, jsonMode)
                 } catch (e: LlmException) {
                     if (!e.retryable || retry >= RETRY_DELAYS_MS.size) throw e
                     val wait = e.retryAfterMs ?: RETRY_DELAYS_MS[retry]
@@ -157,7 +169,8 @@ object Llm {
 
         val requestBytes = req.body?.contentLength() ?: -1L
         val imageBytes = imageB64?.let { (it.length * 3L) / 4L } ?: 0L
-        Diag.log("AI request model=${Store.model.trim()} protocol=${Store.protocol} json=${jsonMode} image=${imageB64 != null} imageBytes~${imageBytes} bodyBytes=${requestBytes}")
+        val phoneToolsIncluded = listOf("open_app", "click", "long_click", "type", "scroll", "call", "open_settings", "done", "fail").all { system.contains(it) }
+        Diag.log("AI request model=${Store.model.trim()} protocol=${Store.protocol} json=${jsonMode} systemPromptIncluded=${system.isNotBlank()} systemChars=${system.length} systemHash=${system.hashCode()} phoneToolsIncluded=${phoneToolsIncluded} image=${imageB64 != null} imageBytes~=${imageBytes} bodyBytes=${requestBytes}")
         val resp = try {
             http.newCall(req).await()
         } catch (e: IOException) {
