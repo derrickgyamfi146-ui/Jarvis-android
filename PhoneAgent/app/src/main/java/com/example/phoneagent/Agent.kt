@@ -80,8 +80,11 @@ RULES
 - Keep the final summary short and in plain language.
 """.trimIndent()
 
-private val CHAT_SYSTEM = SYSTEM.substringBefore("Reply with ONE JSON object") + """
-You have the same phone action capabilities listed above. For ordinary questions, answer in clear natural language without JSON. Never say you simulated, pretended, or merely played along with an action. Only report an action as completed when the phone tool returned success; otherwise state the exact tool error or that no action was attempted.
+private val CHAT_SYSTEM = SYSTEM.replace(
+    "Reply with ONE JSON object and nothing else:",
+    "For ordinary questions, answer naturally. For phone-control tasks, use the action definitions below."
+) + """
+The phone action tools above are available on every request. For ordinary questions, answer in clear natural language without JSON. Never say you simulated, pretended, or merely played along with an action. Only report an action as completed when the phone tool returned success; otherwise state the exact tool error or that no action was attempted.
 """.trimIndent()
 
 object Agent {
