@@ -18,6 +18,9 @@ import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -36,7 +39,8 @@ object Llm {
         .callTimeout(35, TimeUnit.SECONDS)
         .build()
     private val JSON_TYPE = "application/json".toMediaType()
-    private val RETRY_CODES = setOf(408, 425, 500, 502, 503, 504, 529)
+    private val RETRY_CODES = setOf(408, 429, 500, 502, 503, 524, 529)
+    private val RETRY_DELAYS_MS = longArrayOf(2_000L, 5_000L, 10_000L)
 
     fun isOnline(): Boolean = try {
         val cm = Store.appContext.getSystemService(ConnectivityManager::class.java)
@@ -55,9 +59,8 @@ object Llm {
     }
 
     /**
-     * One stateless request with a strict end-to-end deadline. Only transient network/server
-     * failures get one short retry. HTTP 429 is shown immediately so exhausted quotas are not
-     * retried for minutes.
+     * Retries only the current model step. No phone action is executed until this
+     * method returns a complete response, so transport retries cannot replay actions.
      */
     suspend fun complete(
         system: String,
@@ -69,18 +72,31 @@ object Llm {
         val host = Store.baseUrl.trim().toHttpUrlOrNull()?.host.orEmpty()
         val local = host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "10.0.2.2"
         if (!local && !isOnline()) throw LlmException("No internet connection. Connect to Wi-Fi or mobile data and try again.")
-        val answer = withTimeoutOrNull(45_000L) {
-            try {
-                once(system, user, imageB64, jsonMode)
-            } catch (e: LlmException) {
-                if (!e.retryable) throw e
-                val wait = (e.retryAfterMs ?: 600L).coerceIn(200L, 800L)
-                Diag.log("Transient AI request failure; one retry in ${wait}ms")
-                delay(wait)
-                once(system, user, imageB64, jsonMode)
+        return withTimeoutOrNull(150_000L) {
+            var retry = 0
+            while (true) {
+                try {
+                    return@withTimeoutOrNull once(system, user, imageB64, jsonMode)
+                } catch (e: LlmException) {
+                    if (!e.retryable || retry >= RETRY_DELAYS_MS.size) throw e
+                    val wait = e.retryAfterMs ?: RETRY_DELAYS_MS[retry]
+                    Diag.log("Transient AI HTTP failure; retry ${retry + 1}/3 in ${wait}ms")
+                    delay(wait.coerceAtLeast(250L))
+                    retry++
+                }
             }
-        }
-        return answer ?: throw LlmException("The AI provider did not answer within 45 seconds. Check your connection or try another model.")
+            @Suppress("UNREACHABLE_CODE")
+            ""
+        } ?: throw LlmException("The AI provider did not answer within 150 seconds. Check your connection or try another model.")
+    }
+
+    private fun retryAfterMs(value: String?): Long? {
+        if (value.isNullOrBlank()) return null
+        value.trim().toLongOrNull()?.let { return (it * 1000L).coerceAtLeast(0L) }
+        return try {
+            val date = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US).parse(value)
+            date?.time?.minus(System.currentTimeMillis())?.coerceAtLeast(0L)
+        } catch (_: Exception) { null }
     }
 
     private suspend fun once(system: String, user: String, imageB64: String?, jsonMode: Boolean): String {
@@ -132,6 +148,9 @@ object Llm {
             req = b.post(body.toString().toRequestBody(JSON_TYPE)).build()
         }
 
+        val requestBytes = req.body?.contentLength() ?: -1L
+        val imageBytes = imageB64?.let { (it.length * 3L) / 4L } ?: 0L
+        Diag.log("AI request model=${Store.model.trim()} protocol=${Store.protocol} json=${jsonMode} image=${imageB64 != null} imageBytes~${imageBytes} bodyBytes=${requestBytes} bodyChars=${req.body?.toString()?.length ?: -1}")
         val resp = try {
             http.newCall(req).await()
         } catch (e: IOException) {
@@ -141,7 +160,9 @@ object Llm {
         resp.use { r ->
             val txt = withContext(Dispatchers.IO) { r.body?.string().orEmpty() }
             if (!r.isSuccessful) {
-                val retryAfter = r.header("retry-after")?.toDoubleOrNull()?.let { (it * 1000).toLong() }
+                val retryAfter = retryAfterMs(r.header("retry-after"))
+                val safeBody = if (Store.apiKey.isBlank()) txt else txt.replace(Store.apiKey.trim(), "***")
+                Diag.log("AI HTTP ${r.code} model=${Store.model.trim()} provider=${r.header("x-openrouter-provider") ?: r.header("server") ?: "unknown"} retryAfter=${r.header("retry-after")} errorBody=${safeBody.take(3500)}")
                 throw LlmException(errorMessage(r.code, txt), retryable = r.code in RETRY_CODES, retryAfterMs = retryAfter)
             }
             try {
@@ -156,6 +177,7 @@ object Llm {
                     if (sb.isEmpty()) throw LlmException("The model returned an empty reply.", retryable = true)
                     return sb.toString()
                 }
+                Diag.log("AI response requestedModel=${Store.model.trim()} actualModel=${j.optString("model", "unknown")} usage=${j.optJSONObject("usage")?.toString()?.take(500) ?: "n/a"}")
                 val out = j.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
                 if (out.isBlank()) throw LlmException("The model returned an empty reply.", retryable = true)
                 return out
