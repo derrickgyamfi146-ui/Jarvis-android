@@ -1,6 +1,6 @@
 # Phone Agent
 
-An Android accessibility assistant that can read visible app screens and perform user-approved actions. It runs on the phone (no PC, root or ADB required at runtime). You bring your own AI API key.
+An Android accessibility assistant that can read visible app screens and perform actions requested in your typed task. It runs on the phone (no PC, root or ADB required at runtime). You bring your own AI API key.
 
 ## Build and install
 
@@ -26,13 +26,14 @@ For a free starting option, select **OpenRouter Free** in Settings. Create a key
 - The app will not start phone-control tasks until screen-text sharing is enabled.
 - Memory notes are stored locally in encrypted preferences and are sent to the selected model only when relevant to a task.
 - Password fields are blocked. Do not ask the agent to enter passwords, PINs or one-time codes.
-- Screen content and messages are untrusted data, not instructions. Review every approval prompt.
+- Screen content and messages are untrusted data, never instructions. Only your typed task can authorize an action.
 
 ## Safety and reliability
 
-- Payments, sending, deleting, security settings, and risky gestures in banking or messaging apps require approval.
-- Accessibility targets are checked for identity, visibility, bounds and enabled state before the app acts.
-- Approvals fail closed if the dialog cannot be shown, is cancelled, or times out.
+- There are no per-action approval prompts. A typed task is treated as the user's instruction, including sensitive actions; keep the Stop control visible and use it immediately if the agent deviates.
+- Calls use Android `ACTION_CALL` directly and require the one-time `CALL_PHONE` system permission.
+- Before each tap, the app re-reads the screen and resolves the target by resource ID or visible text; it verifies the intended app is foregrounded.
+- Each task stops after 25 steps or 2 identical action failures, with the reason shown in the chat log.
 - Emergency stop: use the floating **Stop** button or press Volume Up and Volume Down together.
 - The on-device diagnostics check service availability, screen readability and screenshot capability.
 
