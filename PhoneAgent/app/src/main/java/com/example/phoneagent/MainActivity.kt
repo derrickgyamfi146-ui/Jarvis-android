@@ -220,7 +220,7 @@ fun ChatScreen(onSettings: () -> Unit) {
             try {
                 val rawPicked = readAgentAttachment(ctx, uri)
                 val selected = Store.savedModelOptions().firstOrNull { it.id == Store.model }
-                val supportsImages = selected?.images ?: Store.model.contains("gemini", true)
+                val supportsImages = selected?.images ?: (Store.protocol == Protocol.ANTHROPIC || Store.model.contains("gemini", true))
                 val picked = if (rawPicked.imageB64 != null && !supportsImages) rawPicked.copy(imageB64 = null) else rawPicked
                 attachment = picked
                 attachmentPreview = if (picked.mime.startsWith("image/")) ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } else null
