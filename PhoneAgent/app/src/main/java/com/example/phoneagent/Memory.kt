@@ -67,7 +67,7 @@ object Memory {
         value.lowercase().split(Regex("[^\\p{L}\\p{N}]+"))
             .filter { it.length >= 3 && it !in STOP_WORDS }.toSet()
 
-    /** Match whole normalized words, rank by overlap, then add a small recent fallback. */
+    /** Include only notes relevant to this task; unrelated recent notes stay private. */
     @Synchronized
     fun relevant(task: String, limit: Int = 12): List<Note> {
         if (limit <= 0 || notes.isEmpty()) return emptyList()
@@ -79,7 +79,6 @@ object Memory {
         }.filter { it.second > 0 }
             .sortedWith(compareByDescending<Pair<Note, Int>> { it.second }.thenByDescending { it.first.ts })
             .map { it.first }
-        val recent = notes.sortedByDescending { it.ts }.take(3)
-        return (hits + recent).distinctBy { it.id }.take(limit)
+        return hits.take(limit)
     }
 }
