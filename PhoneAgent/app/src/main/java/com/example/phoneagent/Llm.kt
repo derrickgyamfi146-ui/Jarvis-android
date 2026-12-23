@@ -196,7 +196,7 @@ Return a single JSON action object when the phone-control loop requests an actio
 
         val requestBytes = req.body?.contentLength() ?: -1L
         val imageBytes = imageB64?.let { (it.length * 3L) / 4L } ?: 0L
-        val phoneToolsIncluded = listOf("open_app", "click", "long_click", "type", "scroll", "call", "open_settings", "done", "fail").all { system.contains(it) }
+        val phoneToolsIncluded = listOf("open_app", "click", "long_click", "type", "scroll", "call", "open_settings", "done", "fail").all { requestSystem.contains(it) }
         Diag.log("AI request model=${modelOverride} protocol=${Store.protocol} json=${jsonMode} systemPromptIncluded=${system.isNotBlank()} systemChars=${system.length} systemHash=${system.hashCode()} phoneToolsIncluded=${phoneToolsIncluded} image=${imageB64 != null} imageBytes~=${imageBytes} bodyBytes=${requestBytes}")
         val resp = try {
             http.newCall(req).await()
