@@ -60,7 +60,7 @@ object Diagnostics {
             val snap = svc.snapshot()
             line(snap.elements.isNotEmpty(), "Screen readable: ${snap.elements.size} elements in ${snap.appLabel}")
             svc.shotW = 0
-            val shot = svc.screenshotB64()
+            val shot = svc.screenshotB64(snap)
             line(shot != null, "Screenshot capture" + if (shot != null) " (${svc.shotW}x${svc.shotH})" else "")
             kotlinx.coroutines.delay(300)
             line(!svc.overlayFailed(), "Floating bar and approval dialog can be drawn")

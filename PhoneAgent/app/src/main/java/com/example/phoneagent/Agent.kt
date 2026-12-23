@@ -235,6 +235,12 @@ object Agent {
 
     /** Returns true if the run should stop (a clarifying question was asked). */
     private suspend fun planPhase(svc: AgentService, st: RunState): Boolean {
+        if (!Store.screenSharingEnabled) {
+            post(Role.WARN, "Screen sharing permission is off. The task has been stopped.")
+            svc.overlayStatus("Stopped: screen sharing disabled", false)
+            svc.overlayHide(8000)
+            return true
+        }
         svc.overlayStatus("Understanding your request…", true)
         val mem = Memory.relevant(st.task).joinToString("\n") { "- ${it.text}" }
         val req = buildString {
@@ -242,6 +248,12 @@ object Agent {
             if (st.convo.isNotBlank()) append("EARLIER CONVERSATION:\n").append(st.convo).append('\n')
             append("NOW: ").append(nowString()).append('\n')
             if (mem.isNotBlank()) append("USER'S SAVED NOTES:\n").append(mem).append('\n')
+        }
+        if (!Store.screenSharingEnabled) {
+            post(Role.WARN, "Screen sharing permission was withdrawn. No request was sent.")
+            svc.overlayStatus("Stopped: screen sharing disabled", false)
+            svc.overlayHide(8000)
+            return true
         }
         val obj = Util.parseJson(Llm.complete(PLAN_SYSTEM, req))
         val missing = obj?.optString("missing").orEmpty().trim()
@@ -292,7 +304,7 @@ object Agent {
                 }
             }
             svc.shotW = 0; svc.shotH = 0
-            val shot = if (Store.vision) svc.screenshotB64() else null
+            val shot = if (Store.vision) svc.screenshotB64(snap) else null
             svc.overlayStatus("Step ${st.step} · thinking…", true)
 
             val mem = Memory.relevant(st.task)
@@ -314,6 +326,13 @@ object Agent {
                 append("ELEMENTS:\n").append(snap.text).append("\n\nChoose the next action. JSON only.")
             }
 
+            if (!Store.screenSharingEnabled) {
+                paused = st
+                post(Role.WARN, "Screen sharing permission was withdrawn. The task stopped before sending this screen.")
+                svc.overlayStatus("Stopped: screen sharing disabled", false)
+                svc.overlayHide(8000)
+                return
+            }
             val obj = Util.parseJson(Llm.complete(SYSTEM, prompt, shot))
             if (obj == null) {
                 bad++

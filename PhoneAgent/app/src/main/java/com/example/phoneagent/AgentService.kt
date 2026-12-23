@@ -5,8 +5,11 @@ import android.accessibilityservice.GestureDescription
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -163,8 +166,12 @@ class AgentService : AccessibilityService() {
 
         fun walk(n: AccessibilityNodeInfo, depth: Int) {
             if (els.size >= 220 || depth > 45 || !n.isVisibleToUser) return
-            var label = listOfNotNull(n.text?.toString(), n.contentDescription?.toString(), n.hintText?.toString())
-                .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" | ").take(100)
+            var label = if (n.isPassword) {
+                "Password field (value hidden)"
+            } else {
+                listOfNotNull(n.text?.toString(), n.contentDescription?.toString(), n.hintText?.toString())
+                    .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" | ").take(100)
+            }
             if (label.isEmpty() && n.isClickable) label = descText(n, 0)
             if (label.isEmpty() && (n.isClickable || n.isEditable)) label = n.viewIdResourceName?.substringAfter(":id/") ?: ""
             val interesting = label.isNotEmpty() || n.isClickable || n.isEditable || n.isScrollable
@@ -191,7 +198,7 @@ class AgentService : AccessibilityService() {
     }
 
     /** Optional vision input: downscaled JPEG, base64. Null if unavailable (e.g. protected screens). */
-    suspend fun screenshotB64(): String? = suspendCancellableCoroutine { c ->
+    suspend fun screenshotB64(snapshot: Snapshot? = null): String? = suspendCancellableCoroutine { c ->
         shotW = 0
         shotH = 0
         try {
@@ -203,7 +210,7 @@ class AgentService : AccessibilityService() {
                     try {
                         val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, r.colorSpace)
                             ?: throw IllegalStateException("Android returned an empty screenshot")
-                        val sourceBitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                        val sourceBitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, true)
                             ?: throw IllegalStateException("Could not copy screenshot")
                         hardwareBitmap.recycle()
                         source = sourceBitmap
@@ -219,6 +226,28 @@ class AgentService : AccessibilityService() {
                         outputBitmap = resultBitmap
                         shotW = resultBitmap.width
                         shotH = resultBitmap.height
+                        val passwordRects = snapshot?.elements?.filter { it.password }.orEmpty()
+                        if (snapshot != null && snapshot.width > 0 && snapshot.height > 0 && passwordRects.isNotEmpty()) {
+                            val canvas = Canvas(resultBitmap)
+                            val mask = Paint().apply {
+                                color = android.graphics.Color.BLACK
+                                style = Paint.Style.FILL
+                            }
+                            val sx = resultBitmap.width / snapshot.width.toFloat()
+                            val sy = resultBitmap.height / snapshot.height.toFloat()
+                            passwordRects.forEach { element ->
+                                val rect = element.rect
+                                canvas.drawRect(
+                                    RectF(
+                                        rect.left * sx - 4f,
+                                        rect.top * sy - 4f,
+                                        rect.right * sx + 4f,
+                                        rect.bottom * sy + 4f,
+                                    ),
+                                    mask,
+                                )
+                            }
+                        }
                         val out = ByteArrayOutputStream()
                         val encoded = if (resultBitmap.compress(Bitmap.CompressFormat.JPEG, 60, out)) {
                             Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)

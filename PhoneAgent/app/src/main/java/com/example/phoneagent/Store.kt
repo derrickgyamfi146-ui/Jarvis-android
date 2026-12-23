@@ -153,7 +153,11 @@ object Store {
 
     fun modelLabel() = PRESETS[preset].label + if (model.isNotBlank() && preset >= CLAUDE_COUNT) " · $model" else ""
 
-    fun clearKey() { p.edit().remove("key_$pid").apply(); rev.value = rev.value + 1 }
+    fun clearKey() {
+        Agent.stop()
+        p.edit().remove("key_$pid").apply()
+        rev.value = rev.value + 1
+    }
 
     /** Removes keys, settings, memory and chat history. */
     fun wipeAll() {

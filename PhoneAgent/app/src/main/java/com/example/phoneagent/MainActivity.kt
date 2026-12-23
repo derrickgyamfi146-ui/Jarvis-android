@@ -365,7 +365,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var model by remember(preset) { mutableStateOf(Store.model) }
     var key by remember(preset) { mutableStateOf(Store.apiKey) }
     var showKey by remember { mutableStateOf(false) }
-    var vision by remember { mutableStateOf(Store.vision) }
+    var vision by remember(preset, base) { mutableStateOf(Store.vision) }
     var screenSharing by remember(preset, base) { mutableStateOf(Store.screenSharingEnabled) }
     var steps by remember { mutableIntStateOf(Store.maxSteps) }
     var approval by remember { mutableIntStateOf(Store.approval) }
