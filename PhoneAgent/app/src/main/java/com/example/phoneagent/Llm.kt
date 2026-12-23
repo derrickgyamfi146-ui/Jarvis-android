@@ -69,20 +69,18 @@ object Llm {
         val host = Store.baseUrl.trim().toHttpUrlOrNull()?.host.orEmpty()
         val local = host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "10.0.2.2"
         if (!local && !isOnline()) throw LlmException("No internet connection. Connect to Wi-Fi or mobile data and try again.")
-        return withTimeoutOrNull(45_000L) {
-            var attempt = 0
-            while (true) {
-                attempt++
-                try {
-                    return@withTimeoutOrNull once(system, user, imageB64, jsonMode)
-                } catch (e: LlmException) {
-                    if (!e.retryable || attempt >= 2) throw e
-                    val wait = (e.retryAfterMs ?: 600L).coerceIn(200L, 800L)
-                    Diag.log("Transient AI request failure; one retry in ${wait}ms")
-                    delay(wait)
-                }
+        val answer = withTimeoutOrNull(45_000L) {
+            try {
+                once(system, user, imageB64, jsonMode)
+            } catch (e: LlmException) {
+                if (!e.retryable) throw e
+                val wait = (e.retryAfterMs ?: 600L).coerceIn(200L, 800L)
+                Diag.log("Transient AI request failure; one retry in ${wait}ms")
+                delay(wait)
+                once(system, user, imageB64, jsonMode)
             }
-        } ?: throw LlmException("The AI provider did not answer within 45 seconds. Check your connection or try another model.")
+        }
+        return answer ?: throw LlmException("The AI provider did not answer within 45 seconds. Check your connection or try another model.")
     }
 
     private suspend fun once(system: String, user: String, imageB64: String?, jsonMode: Boolean): String {
@@ -185,8 +183,10 @@ internal fun providerErrorMessage(code: Int, body: String, apiKey: String = ""):
     } catch (_: Exception) { "" }
     val evidence = (detail + " " + body).lowercase()
     val hint = when {
-        code == 429 && listOf("exceeded your current quota", "exceeded current quota", "quota exceeded", "quota has been exceeded", "quota exhausted", "insufficient_quota", "billing", "out of credit", "credit balance", "insufficient credit").any(evidence::contains) ->
-            " The provider reports that this project's quota or billing allowance is exhausted. Check the quota for the API project/key; retrying will not restore it."
+        code == 429 && listOf("exceeded your current quota", "exceeded current quota", "quota exceeded", "quota has been exceeded", "quota exhausted", "insufficient_quota").any(evidence::contains) ->
+            " The provider says a quota for this API project/model was exceeded. This may be a per-minute, per-day or token limit and does not necessarily mean your paid balance is empty. Check the project's Rate Limits page."
+        code == 429 && listOf("payment required", "prepay balance is depleted", "prepaid balance is depleted", "insufficient balance", "billing account is disabled", "spend cap exceeded", "insufficient credits").any(evidence::contains) ->
+            " The provider reports a billing, prepayment or spend-cap restriction. Check the provider's billing page; this is different from a temporary per-minute rate limit."
         code == 429 && listOf("rate limit", "rate_limit", "too many requests", "requests per minute", "tokens per minute", "rpm", "tpm").any(evidence::contains) ->
             " The provider's request/token rate limit was reached. This does not necessarily mean the account has no credits; wait briefly or choose another model."
         code == 429 ->

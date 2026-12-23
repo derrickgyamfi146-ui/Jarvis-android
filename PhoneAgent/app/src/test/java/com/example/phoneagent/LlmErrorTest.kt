@@ -8,7 +8,7 @@ class LlmErrorTest {
     @Test fun exhaustedQuotaIsNotLabeledAsGenericCredits() {
         val body = """{"error":{"message":"You exceeded your current quota, please check your plan and billing details."}}"""
         val message = providerErrorMessage(429, body)
-        assertTrue(message.contains("project's quota"))
+        assertTrue(message.contains("quota for this API project/model"))
         assertFalse(message.contains("out of credits"))
     }
 
