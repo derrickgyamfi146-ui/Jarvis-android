@@ -391,7 +391,8 @@ object Agent {
                 post(Role.WARN, "Attach a file first, then ask me to share it.")
                 st.history.add("step ${st.step}: share_file -> BLOCKED: no attachment")
                 continue
-            }\n            if (type == "remember" || type == "forget") {
+            }
+            if (type == "remember" || type == "forget") {
                 if (type == "remember" && !EXPLICIT_MEMORY_SAVE.containsMatchIn(st.task)) {
                     val r = "Memory is saved only when you explicitly ask me to save a note."
                     st.history.add("step ${st.step}: $pretty -> BLOCKED: no explicit memory request")
