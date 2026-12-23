@@ -3,6 +3,10 @@ package com.example.phoneagent
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import android.provider.OpenableColumns
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -61,6 +65,8 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -112,6 +118,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.Locale
 
 private fun readAgentAttachment(context: android.content.Context, uri: Uri): AgentAttachment {
@@ -228,7 +236,7 @@ fun ChatScreen(onSettings: () -> Unit) {
                 Store.pendingAttachmentMime = picked.mime
                 Store.pendingAttachmentName = picked.name
                 attachmentNotice = when {
-                    picked.imageB64 != null && selected?.images == false -> "This model does not advertise image input. The photo will not be sent to the AI, but can be shared to WhatsApp."
+                    rawPicked.imageB64 != null && !supportsImages -> "The selected model does not support image input. The photo will not be sent to the AI, but can be shared to WhatsApp."
                     picked.imageB64 != null -> "Image preview attached. It will be sent with your next message."
                     picked.textContent != null -> "Text file attached. Its readable text will be sent with your next message."
                     else -> "File attached. This model integration cannot read this media/document type, but the file can be shared to WhatsApp."
