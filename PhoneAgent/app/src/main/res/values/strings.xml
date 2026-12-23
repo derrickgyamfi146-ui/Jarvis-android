@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Phone Agent</string>
+    <string name="a11y_description">Lets Phone Agent read the screen and perform taps, swipes and typing on your behalf, only while you have given it a task.</string>
+</resources>
