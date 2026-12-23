@@ -311,19 +311,17 @@ class AgentService : AccessibilityService() {
     private suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float) =
         gesture(Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, 350)
 
-    private suspend fun clickNode(n: AccessibilityNodeInfo, long: Boolean, preferOuterClickable: Boolean = false): Boolean {
+    private suspend fun clickNode(n: AccessibilityNodeInfo, long: Boolean): Boolean {
         n.refresh()
         var t: AccessibilityNodeInfo? = n
         var hops = 0
         var chosen: AccessibilityNodeInfo? = null
-        var chosenArea = -1L
+        // Use the nearest clickable ancestor. Choosing the largest ancestor can accidentally
+        // activate a whole list/container instead of the individual contact row.
         while (t != null && hops < 8) {
             if ((long && t.isLongClickable) || (!long && t.isClickable)) {
-                if (!preferOuterClickable) { chosen = t; break }
-                val bounds = Rect()
-                t.getBoundsInScreen(bounds)
-                val area = bounds.width().toLong() * bounds.height().toLong()
-                if (area > chosenArea) { chosen = t; chosenArea = area }
+                chosen = t
+                break
             }
             t = t.parent
             hops++
@@ -414,7 +412,7 @@ class AgentService : AccessibilityService() {
                     ?: return "ERROR: no text/resource-ID target exists at those coordinates. Use a labeled element instead."
                 val node = live.nodes[fresh.id] ?: return "ERROR: fresh target node is unavailable."
                 if (!nodeStillMatches(node, fresh)) return "ERROR: target changed during the fresh screen check. Nothing was tapped."
-                val ok = clickNode(node, false, preferOuterClickable = true)
+                val ok = clickNode(node, false)
                 delay(900)
                 return if (ok) "ok" else "ERROR: tap failed"
             }

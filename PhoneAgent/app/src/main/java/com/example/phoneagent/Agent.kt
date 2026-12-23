@@ -216,6 +216,9 @@ object Agent {
                     attachment?.let { file ->
                         append("\nATTACHED FILE: ").append(file.name).append(" (").append(file.mime).append(")\n")
                         file.textContent?.let { append("FILE TEXT CONTENT:\n").append(it.take(24000)).append('\n') }
+                        if (file.imageB64 == null && file.textContent == null) {
+                            append("FILE CONTENT NOT PROVIDED: this media/document type is not decoded by this app or is unsupported by the selected model. Do not guess or claim to have read it. Tell the user clearly that this model cannot inspect this file type; it can still be shared through WhatsApp if requested.\n")
+                        }
                     }
                 }
                 val answer = Llm.complete(CHAT_SYSTEM, prompt, attachment?.imageB64)
@@ -318,7 +321,8 @@ object Agent {
             }
             svc.shotW = 0; svc.shotH = 0
             val sharing = Store.screenSharingEnabled
-            val shot = if (sharing && Store.vision) svc.screenshotB64(snap) else null
+            // Prioritize the user's attached image; otherwise a permitted screen capture would replace it in the model request.
+            val shot = if (st.attachment?.imageB64 == null && sharing && Store.vision) svc.screenshotB64(snap) else null
             svc.overlayStatus("Step ${st.step} · thinking…", true)
 
             val mem = Memory.relevant(st.task)
@@ -332,6 +336,9 @@ object Agent {
                     append("ATTACHED FILE: ").append(file.name).append(" (").append(file.mime).append(").\n")
                     file.textContent?.let { append("ATTACHED TEXT CONTENT:\n").append(it.take(24000)).append('\n') }
                     if (file.imageB64 != null) append("The attached image is available to the model.\n")
+                    if (file.imageB64 == null && file.textContent == null) {
+                        append("FILE CONTENT NOT PROVIDED: this media/document type is not decoded by this app or is unsupported by the selected model. Do not guess or claim to have read it. Tell the user clearly that this model cannot inspect this file type; it can still be shared through WhatsApp if requested.\n")
+                    }
                 }
                 if (sharing) {
                     append("SCREEN: app \"").append(snap.appLabel).append("\" (").append(snap.pkg).append("), ")
