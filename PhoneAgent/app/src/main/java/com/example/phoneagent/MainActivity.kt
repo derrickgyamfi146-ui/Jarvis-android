@@ -7,6 +7,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -39,6 +43,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Stop
@@ -75,6 +81,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -97,6 +104,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -160,6 +168,59 @@ fun ChatScreen(onSettings: () -> Unit) {
     val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         callPermissionGranted = it
     }
+    var recordAudioGranted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
+    var listening by remember { mutableStateOf(false) }
+    var transcript by remember { mutableStateOf("") }
+    val speechRecognizer = remember(ctx) {
+        if (SpeechRecognizer.isRecognitionAvailable(ctx)) SpeechRecognizer.createSpeechRecognizer(ctx) else null
+    }
+    DisposableEffect(speechRecognizer) {
+        onDispose { speechRecognizer?.destroy() }
+    }
+    val speechListener = remember(speechRecognizer) {
+        object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) { listening = true }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { listening = false }
+            override fun onError(error: Int) { listening = false; transcript = "Speech recognition failed. Try again." }
+            override fun onResults(results: Bundle?) {
+                listening = false
+                val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                if (heard.isNotBlank()) { input = heard; transcript = "Heard: $heard" }
+            }
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        }
+    }
+    LaunchedEffect(speechRecognizer) { speechRecognizer?.setRecognitionListener(speechListener) }
+    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        recordAudioGranted = it
+        if (it) {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            }
+            speechRecognizer?.startListening(intent)
+        }
+    }
+    val ttsReady = remember { mutableStateOf(false) }
+    val tts = remember(ctx) {
+        TextToSpeech(ctx) { status ->
+            ttsReady.value = status == TextToSpeech.SUCCESS
+        }.apply { language = Locale.US }
+    }
+    DisposableEffect(tts) { onDispose { tts.stop(); tts.shutdown() } }
+    LaunchedEffect(msgs.lastOrNull()?.id, rev) {
+        val last = msgs.lastOrNull()
+        if (last?.role == Role.FINAL && Store.speakReplies && ttsReady.value) {
+            tts.speak(last.text, TextToSpeech.QUEUE_FLUSH, null, "phone-agent-reply-${last.id}")
+        }
+    }
     val list = rememberLazyListState()
     LaunchedEffect(ctx) {
         while (true) {
@@ -192,16 +253,36 @@ fun ChatScreen(onSettings: () -> Unit) {
         bottomBar = {
             Surface(tonalElevation = 3.dp, modifier = Modifier.navigationBarsPadding().imePadding()) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text("Ask your phone to do something…") },
-                        shape = RoundedCornerShape(24.dp),
-                        maxLines = 4,
-                        enabled = !running,
-                    )
-                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        OutlinedTextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Ask your phone to do something…") },
+                            shape = RoundedCornerShape(24.dp),
+                            maxLines = 4,
+                            enabled = !running,
+                        )
+                        if (transcript.isNotBlank()) Text(transcript, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    FilledIconButton(
+                        enabled = !running && speechRecognizer != null,
+                        onClick = {
+                            if (listening) speechRecognizer?.stopListening()
+                            else if (!recordAudioGranted) micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            else {
+                                transcript = "Listening…"
+                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                                }
+                                speechRecognizer?.startListening(intent)
+                            }
+                        },
+                    ) { Icon(if (listening) Icons.Filled.MicOff else Icons.Filled.Mic, if (listening) "Stop listening" else "Speak") }
+                    Spacer(Modifier.width(6.dp))
                     if (running) {
                         FilledIconButton(
                             onClick = { Agent.stop() },
@@ -465,6 +546,14 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
 
             HorizontalDivider(Modifier.padding(top = 16.dp))
+            SectionTitle("Voice")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Read replies aloud")
+                    Text("Use Android text-to-speech for Phone Agent's final replies.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = Store.speakReplies, onCheckedChange = { Store.speakReplies = it })
+            }
             SectionTitle("Privacy and screen access")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
