@@ -26,6 +26,7 @@ object ModelCatalog {
         val result = when {
             host.contains("openrouter.ai") -> loadOpenRouter()
             host.contains("generativelanguage.googleapis.com") -> loadGemini()
+            host.contains("anthropic.com") -> PRESETS.filter { it.protocol == Protocol.ANTHROPIC }.map { ModelOption(it.model, it.label, false, true) }
             else -> emptyList()
         }
         if (result.isNotEmpty()) Store.saveModelOptions(result)
