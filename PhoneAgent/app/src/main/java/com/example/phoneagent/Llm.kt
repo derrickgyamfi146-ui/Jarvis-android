@@ -85,11 +85,10 @@ Return a single JSON action object when the phone-control loop requests an actio
         imageB64: String? = null,
         jsonMode: Boolean = false,
     ): String {
-        val requestSystem = if (system.contains("open_app") && system.contains("click") && system.contains("done")) {
-            system
-        } else {
-            system + "\n\n" + PHONE_TOOL_INDEX
-        }
+        val style = Store.personality
+        val length = when (Store.replyLength) { 0 -> "brief"; 2 -> "detailed"; else -> "balanced" }
+        val configuredSystem = "You are ${Store.assistantName}. Use a $style tone and $length replies. Understand simple English, typos and broken English. Preserve task continuity across short follow-up answers.\n\n" + system
+        val requestSystem = if (configuredSystem.contains("open_app") && configuredSystem.contains("click") && configuredSystem.contains("done")) configuredSystem else configuredSystem + "\n\n" + PHONE_TOOL_INDEX
         UrlGuard.check(Store.baseUrl)?.let { throw LlmException(it) }
         val host = Store.baseUrl.trim().toHttpUrlOrNull()?.host.orEmpty()
         val local = host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "10.0.2.2"
@@ -221,12 +220,12 @@ Return a single JSON action object when the phone-control loop requests an actio
                         val b = arr.getJSONObject(i)
                         if (b.optString("type") == "text") sb.append(b.optString("text"))
                     }
-                    if (sb.isEmpty()) throw LlmException("The model returned an empty reply.", retryable = true)
+                    if (sb.isEmpty()) { Diag.log("AI returned empty Anthropic reply; retrying"); throw LlmException("The model returned an empty reply.", retryable = true) }
                     return sb.toString()
                 }
                 Diag.log("AI response requestedModel=${Store.model.trim()} actualModel=${j.optString("model", "unknown")} usage=${j.optJSONObject("usage")?.toString()?.take(500) ?: "n/a"}")
                 val out = j.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
-                if (out.isBlank()) throw LlmException("The model returned an empty reply.", retryable = true)
+                if (out.isBlank()) { Diag.log("AI returned empty OpenAI-compatible reply; retrying"); throw LlmException("The model returned an empty reply.", retryable = true) }
                 return out
             } catch (e: LlmException) {
                 throw e

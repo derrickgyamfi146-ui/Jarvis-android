@@ -171,6 +171,21 @@ object Store {
     var speakReplies: Boolean
         get() = p.getBoolean("speak_replies", false)
         set(v) = put("speak_replies", v)
+    var assistantName: String
+        get() = p.getString("assistant_name", "Phone Agent") ?: "Phone Agent"
+        set(v) = put("assistant_name", v.trim().ifBlank { "Phone Agent" }.take(32))
+    var personality: String
+        get() = p.getString("personality", "friendly") ?: "friendly"
+        set(v) = put("personality", v)
+    var voiceSpeed: Float
+        get() = p.getInt("voice_speed", 100).coerceIn(70, 140) / 100f
+        set(v) = put("voice_speed", (v * 100).toInt().coerceIn(70, 140))
+    var replyLength: Int
+        get() = p.getInt("reply_length", 1).coerceIn(0, 2)
+        set(v) = put("reply_length", v.coerceIn(0, 2))
+    var appearance: String
+        get() = p.getString("appearance", "system") ?: "system"
+        set(v) = put("appearance", v)
 
     var maxSteps: Int
         get() = p.getInt("max_steps", 30)

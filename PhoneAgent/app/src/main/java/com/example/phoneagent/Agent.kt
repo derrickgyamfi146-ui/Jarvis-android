@@ -34,6 +34,8 @@ class RunState(val task: String, val convo: String, val attachment: AgentAttachm
     var lastFailureSignature = ""
     var identicalFailureCount = 0
     var verifyAsked = false
+    var awaitingUser = false
+    val userReplies = ArrayList<String>()
 }
 
 private val SYSTEM = """
@@ -166,12 +168,13 @@ object Agent {
     // ---- entry point ----
     fun start(task: String, attachment: AgentAttachment? = null) {
         if (running.value) return
-        val resume = paused?.takeIf { RESUME.matches(task) }
+        val resume = paused?.takeIf { RESUME.matches(task) || it.awaitingUser }
         if (resume == null) paused = null
-        val convo = messages.value
-            .filter { it.role == Role.USER || it.role == Role.FINAL }
-            .takeLast(6)
-            .joinToString("\n") { (if (it.role == Role.USER) "User: " else "Assistant: ") + it.text.take(300) }
+        if (resume?.awaitingUser == true) { resume.awaitingUser = false; resume.userReplies.add(task) }
+        val convo = messages.value.takeLast(18).joinToString("\n") { msg ->
+            val role = when (msg.role) { Role.USER -> "User"; Role.FINAL -> "Assistant"; Role.STEP -> "Tool/action"; Role.INFO -> "Tool result"; Role.WARN -> "Warning"; Role.ERROR -> "Error"; Role.PLAN -> "Plan" }
+            "$role: ${(msg.text.ifBlank { msg.detail }).take(500)}"
+        }
         post(Role.USER, task)
         if (!Store.ready()) {
             post(Role.ERROR, "Finish setup in Settings: choose a model, add its API key and use a secure HTTPS URL.")
@@ -223,7 +226,7 @@ object Agent {
         job = scope.launch {
             try {
                 val prompt = buildString {
-                    if (convo.isNotBlank()) append("RECENT CONVERSATION:\n").append(convo).append('\n')
+                    append("RECENT CHAT INCLUDING TOOL RESULTS (use to interpret follow-ups):\n").append(convo).append('\n')
                     append("CURRENT USER MESSAGE:\n").append(task)
                     attachment?.let { file ->
                         append("\nATTACHED FILE: ").append(file.name).append(" (").append(file.mime).append(")\n")
@@ -340,7 +343,9 @@ object Agent {
             val mem = Memory.relevant(st.task)
             val prompt = buildString {
                 append("TASK: ").append(st.task).append('\n')
-                if (st.convo.isNotBlank()) append("EARLIER CONVERSATION:\n").append(st.convo).append('\n')
+                if (st.convo.isNotBlank()) append("RECENT CHAT INCLUDING TOOL RESULTS:\n").append(st.convo).append('\n')
+                if (st.userReplies.isNotEmpty()) append("FOLLOW-UP ANSWERS TO YOUR QUESTIONS (continue the same task):\n").append(st.userReplies.joinToString("\n")).append('\n')
+                append("Interpret simple English, typos and broken English using context. A short answer may answer your previous question; continue the same task.\n")
                 if (st.plan.isNotEmpty()) append("PLAN:\n").append(st.plan.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")).append('\n')
                 if (mem.isNotEmpty()) append("USER'S SAVED NOTES:\n").append(mem.joinToString("\n") { "[m${it.id}] ${it.text}" }).append('\n')
                 append("NOW: ").append(nowString()).append('\n')
@@ -402,6 +407,9 @@ object Agent {
             }
             if (type == "ask_user") {
                 val q = a.optString("question").ifBlank { "What would you like me to do?" }
+                st.awaitingUser = true
+                st.history.add("WAITING FOR USER: $q")
+                paused = st
                 post(Role.FINAL, q)
                 svc.overlayStatus("Question for you: ${q.take(80)}", false); svc.overlayHide(30_000)
                 return

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -167,4 +168,79 @@ fun DataSection(onKeyCleared: () -> Unit) {
             dismissButton = { TextButton(onClick = { confirmWipe = false }) { Text("Cancel") } },
         )
     }
+}
+
+
+@Composable
+fun RoutineSection() {
+    var routines by remember { mutableStateOf(RoutineManager.all()) }
+    var editing by remember { mutableStateOf<Routine?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Routine?>(null) }
+    fun refresh() { routines = RoutineManager.all() }
+    Text("Create scheduled tasks. A notification appears one minute before; choose Run now or Cancel. Android may delay alarms in battery-saving mode.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    routines.forEach { r ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(r.name, style = MaterialTheme.typography.titleSmall)
+                Text(String.format("%02d:%02d · %s", r.hour, r.minute, if (r.days.isEmpty()) "Once" else r.days.sorted().joinToString { listOf("Sun","Mon","Tue","Wed","Thu","Fri","Sat")[it-1] }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(r.task, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+            }
+            TextButton(onClick = { RoutineManager.pause(r.id, r.enabled); refresh() }) { Text(if (r.enabled) "Pause" else "Resume") }
+            TextButton(onClick = { editing = r }) { Text("Edit") }
+            IconButton(onClick = { deleting = r }) { Icon(Icons.Outlined.Delete, "Delete routine") }
+        }
+        androidx.compose.material3.HorizontalDivider()
+    }
+    Button(onClick = { editing = null; adding = true }, modifier = Modifier.padding(top = 8.dp)) { Text("Add routine") }
+    if (adding || editing != null) {
+        RoutineEditDialog(initial = editing, onDismiss = { adding = false; editing = null }, onSave = { name, task, hour, minute, days ->
+            val old = editing
+            if (old == null) RoutineManager.add(name, task, hour, minute, days)
+            else RoutineManager.update(old.copy(name = name, task = task, hour = hour, minute = minute, days = days))
+            adding = false; editing = null; refresh()
+        })
+    }
+    deleting?.let { r ->
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete routine?") }, text = { Text("Delete “${r.name}”? This also cancels its scheduled alarms.") },
+            confirmButton = { TextButton(onClick = { RoutineManager.delete(r.id); deleting = null; refresh() }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } })
+    }
+}
+
+@Composable
+private fun RoutineEditDialog(initial: Routine?, onDismiss: () -> Unit, onSave: (String, String, Int, Int, Set<Int>) -> Unit) {
+    var name by remember(initial?.id) { mutableStateOf(initial?.name ?: "") }
+    var task by remember(initial?.id) { mutableStateOf(initial?.task ?: "") }
+    var time by remember(initial?.id) { mutableStateOf(initial?.let { String.format("%02d:%02d", it.hour, it.minute) } ?: "08:00") }
+    var days by remember(initial?.id) { mutableStateOf(initial?.days ?: emptySet()) }
+    var error by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "Add routine" else "Edit routine") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Routine name") }, singleLine = true)
+                OutlinedTextField(value = task, onValueChange = { task = it }, label = { Text("What should the assistant do?") }, minLines = 2)
+                OutlinedTextField(value = time, onValueChange = { time = it }, label = { Text("Time (24-hour HH:mm)") }, singleLine = true)
+                Text("Repeat days (leave all off for one time only)", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf("S","M","T","W","T","F","S").forEachIndexed { i, label ->
+                        AssistChip(onClick = { days = if (i+1 in days) days - (i+1) else days + (i+1) }, label = { Text(label) })
+                    }
+                }
+                if (days.isNotEmpty()) Text("Selected: " + days.sorted().joinToString { listOf("Sun","Mon","Tue","Wed","Thu","Fri","Sat")[it-1] }, style = MaterialTheme.typography.bodySmall)
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = {
+            val match = Regex("^(\\d{1,2}):(\\d{2})$").matchEntire(time.trim())
+            val hour = match?.groupValues?.get(1)?.toIntOrNull()
+            val minute = match?.groupValues?.get(2)?.toIntOrNull()
+            if (name.isBlank() || task.isBlank()) error = "Enter a name and task."
+            else if (hour == null || minute == null || hour !in 0..23 || minute !in 0..59) error = "Enter a valid time, such as 08:30."
+            else onSave(name.trim(), task.trim(), hour, minute, days)
+        }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }

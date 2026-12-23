@@ -49,6 +49,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Close
@@ -170,24 +171,22 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+    val settingsRevision by Store.rev.collectAsState()
+    val dark = when (Store.appearance) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     val ctx = LocalContext.current
     val scheme = if (dark) {
         darkColorScheme(
-            primary = Color(0xFF62C7D0), onPrimary = Color(0xFF062B32),
-            primaryContainer = Color(0xFF124B55), onPrimaryContainer = Color(0xFFD7F5F3),
-            secondary = Color(0xFF9BCFD0), onSecondary = Color(0xFF12383B),
-            background = Color(0xFF071316), onBackground = Color(0xFFEAF5F4),
-            surface = Color(0xFF0D2023), onSurface = Color(0xFFEAF5F4),
-            surfaceVariant = Color(0xFF20383B), onSurfaceVariant = Color(0xFFB7CECC),
+            primary = Color(0xFF69C18D), onPrimary = Color(0xFF082A1A), primaryContainer = Color(0xFF164B32), onPrimaryContainer = Color(0xFFDDF5E5),
+            secondary = Color(0xFF8CB9F2), onSecondary = Color(0xFF142B4A), tertiary = Color(0xFFB9A0F4), onTertiary = Color(0xFF2D1D4C),
+            background = Color(0xFF101A16), onBackground = Color(0xFFEAF3EC), surface = Color(0xFF17231D), onSurface = Color(0xFFEAF3EC),
+            surfaceVariant = Color(0xFF26372E), onSurfaceVariant = Color(0xFFBDCEC2), error = Color(0xFFF0C66D), onError = Color(0xFF302407), errorContainer = Color(0xFF4B3A17), onErrorContainer = Color(0xFFFFE9B0),
         )
     } else {
         lightColorScheme(
-            primary = Color(0xFF087F8C), onPrimary = Color.White,
-            primaryContainer = Color(0xFFD5F1F0), onPrimaryContainer = Color(0xFF073B42),
-            secondary = Color(0xFF397E82), onSecondary = Color.White,
-            background = Color(0xFFF5FAF9), surface = Color(0xFFF5FAF9),
-            surfaceVariant = Color(0xFFE5F0EF),
+            primary = Color(0xFF145C3D), onPrimary = Color.White, primaryContainer = Color(0xFFDCEFE3), onPrimaryContainer = Color(0xFF123D2A),
+            secondary = Color(0xFF356BB4), onSecondary = Color.White, tertiary = Color(0xFF7253A6), onTertiary = Color.White,
+            background = Color(0xFFF5F8F4), onBackground = Color(0xFF17231B), surface = Color(0xFFFBFCF9), onSurface = Color(0xFF17231B),
+            surfaceVariant = Color(0xFFE7EEE7), onSurfaceVariant = Color(0xFF53645A), error = Color(0xFF916000), onError = Color.White, errorContainer = Color(0xFFFFF0C8), onErrorContainer = Color(0xFF513600),
         )
     }
     MaterialTheme(colorScheme = scheme, content = content)
@@ -317,6 +316,7 @@ fun ChatScreen(onSettings: () -> Unit) {
     LaunchedEffect(msgs.lastOrNull()?.id, speakReplies, ttsReady.value) {
         val last = msgs.lastOrNull()
         if (last?.role == Role.FINAL && speakReplies && ttsReady.value) {
+            tts.setSpeechRate(Store.voiceSpeed)
             tts.speak(last.text, TextToSpeech.QUEUE_FLUSH, null, "phone-agent-reply-${last.id}")
         }
     }
@@ -334,7 +334,7 @@ fun ChatScreen(onSettings: () -> Unit) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Phone Agent", fontWeight = FontWeight.SemiBold)
+                        Text(Store.assistantName, fontWeight = FontWeight.SemiBold)
                         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
@@ -365,21 +365,13 @@ fun ChatScreen(onSettings: () -> Unit) {
                     } else if (attachmentNotice.isNotBlank()) {
                         Text(attachmentNotice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                     }
-                    Row(verticalAlignment = Alignment.Bottom) {
-                    IconButton(enabled = !running, onClick = { showAttachmentOptions = true }) { Icon(Icons.Filled.AttachFile, "Attach file or take photo") }
-                    Column(Modifier.weight(1f)) {
-                        OutlinedTextField(
-                            value = input,
-                            onValueChange = { input = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Ask your phone to do something…") },
-                            shape = RoundedCornerShape(24.dp),
-                            maxLines = 4,
-                            enabled = !running,
-                        )
-                        if (transcript.isNotBlank()) Text(transcript, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(Modifier.width(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(value = input, onValueChange = { input = it }, modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Ask your assistant…") }, shape = RoundedCornerShape(22.dp), minLines = 1, maxLines = 5, enabled = !running)
+                    if (transcript.isNotBlank()) Text(transcript, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(enabled = !running, onClick = { showAttachmentOptions = true }) { Icon(Icons.Filled.Add, "Add attachment or camera") }
+                    Spacer(Modifier.weight(1f))
                     FilledIconButton(
                         enabled = !running && speechRecognizer != null,
                         onClick = {
@@ -407,6 +399,7 @@ fun ChatScreen(onSettings: () -> Unit) {
                             onClick = { val t = input.trim(); if (t.isNotEmpty() || attachment != null) { input = ""; Agent.start(t.ifBlank { "Please inspect the attached file." }, attachment); attachment = null; attachmentPreview = null; attachmentNotice = "" } },
                             enabled = input.isNotBlank() || attachment != null,
                         ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+                    }
                     }
                     }
                 }
@@ -684,6 +677,11 @@ fun SettingsScreen(onBack: () -> Unit) {
     var modelSearch by remember { mutableStateOf("") }
     var modelsLoading by remember { mutableStateOf(false) }
     var modelListStatus by remember { mutableStateOf("Saved models available") }
+    var assistantName by remember { mutableStateOf(Store.assistantName) }
+    var personality by remember { mutableStateOf(Store.personality) }
+    var replyLength by remember { mutableStateOf(Store.replyLength.toFloat()) }
+    var voiceSpeed by remember { mutableStateOf(Store.voiceSpeed) }
+    var appearance by remember { mutableStateOf(Store.appearance) }
     LaunchedEffect(preset) {
         modelsLoading = true
         modelListStatus = "Loading provider models…" 
@@ -704,6 +702,13 @@ fun SettingsScreen(onBack: () -> Unit) {
         )
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding().imePadding()) {
+            SectionTitle("Assistant")
+            OutlinedTextField(value = assistantName, onValueChange = { assistantName = it; Store.assistantName = it }, label = { Text("Assistant name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Text("Personality", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+            listOf("professional", "casual", "friendly").forEach { tone -> RadioRow(personality == tone, tone.replaceFirstChar { it.uppercase() }, "", onClick = { personality = tone; Store.personality = tone }) }
+            Text("Reply length", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+            Slider(value = replyLength, onValueChange = { replyLength = it; Store.replyLength = it.toInt() }, valueRange = 0f..2f, steps = 1)
+            Text(listOf("Brief", "Balanced", "Detailed")[replyLength.toInt().coerceIn(0,2)], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             SectionTitle("AI model")
             PRESETS.forEachIndexed { i, p ->
                 RadioRow(preset == i, p.label, p.hint) { Store.preset = i; preset = i; testMsg = "" }
@@ -774,6 +779,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
                 Switch(checked = Store.speakReplies, onCheckedChange = { Store.speakReplies = it })
             }
+            Text("Voice speed", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+            Slider(value = voiceSpeed, onValueChange = { voiceSpeed = it; Store.voiceSpeed = it }, valueRange = 0.7f..1.4f)
+            Text("${(voiceSpeed * 100).toInt()}% speed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SectionTitle("Routines")
+            RoutineSection()
+            SectionTitle("Permissions")
             SectionTitle("Privacy and screen access")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -795,6 +806,8 @@ fun SettingsScreen(onBack: () -> Unit) {
             Text("Maximum 25 actions per task. Stops after 2 identical failures.")
             Spacer(Modifier.height(8.dp))
 
+            SectionTitle("Appearance")
+            listOf("system" to "Follow phone", "light" to "Light", "dark" to "Dark").forEach { (value, label) -> RadioRow(appearance == value, label, "", onClick = { appearance = value; Store.appearance = value }) }
             MemorySection()
             DiagnosticsSection()
             DataSection { key = "" }
