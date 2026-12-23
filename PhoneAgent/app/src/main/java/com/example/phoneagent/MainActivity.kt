@@ -380,7 +380,7 @@ fun ChatScreen(onSettings: () -> Unit) {
                     } else {
                         FilledIconButton(
                             onClick = { val t = input.trim(); if (t.isNotEmpty() || attachment != null) { input = ""; Agent.start(t.ifBlank { "Please inspect the attached file." }, attachment); attachment = null; attachmentNotice = "" } },
-                            enabled = input.isNotBlank(),
+                            enabled = input.isNotBlank() || attachment != null,
                         ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
                     }
                     }
