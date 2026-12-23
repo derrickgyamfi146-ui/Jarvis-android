@@ -134,8 +134,6 @@ class AgentService : AccessibilityService() {
     // ---- overlay helpers ----
     fun overlayStatus(text: String, running: Boolean) { overlay?.status(text, running) }
     fun overlayHide(afterMs: Long = 0) { overlay?.hide(afterMs) }
-    suspend fun overlayConfirm(title: String, action: String, reason: String): Boolean =
-        overlay?.confirm(title, action, reason) ?: false
 
     fun home() { performGlobalAction(GLOBAL_ACTION_HOME) }
     fun overlayFailed(): Boolean = overlay?.failed == true
