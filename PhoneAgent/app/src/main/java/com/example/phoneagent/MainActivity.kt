@@ -18,6 +18,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.CheckCircle
@@ -107,6 +111,38 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+private fun readAgentAttachment(context: android.content.Context, uri: Uri): AgentAttachment {
+    val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+    val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    } ?: "attached-file"
+    val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            total += n
+            require(total <= 12 * 1024 * 1024) { "File is larger than 12 MB." }
+            output.write(buffer, 0, n)
+        }
+        output.toByteArray()
+    } ?: throw IllegalStateException("Could not open this file.")
+    val image = if (mime.startsWith("image/")) Base64.encodeToString(bytes, Base64.NO_WRAP) else null
+    val isText = mime.startsWith("text/") || mime in setOf("application/json", "application/xml") ||
+        name.substringAfterLast('.', "").lowercase() in setOf("txt", "md", "csv", "json", "xml", "html", "log")
+    val text = if (isText) bytes.toString(Charsets.UTF_8).take(24000) else null
+    return AgentAttachment(uri.toString(), name, mime, image, text)
+}
+
+private fun saveCameraImage(context: android.content.Context, bitmap: Bitmap): AgentAttachment {
+    val file = File(context.cacheDir, "phone-agent-camera-${System.currentTimeMillis()}.jpg")
+    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+    val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+    val bytes = file.readBytes()
+    return AgentAttachment(uri.toString(), file.name, "image/jpeg", Base64.encodeToString(bytes, Base64.NO_WRAP), null)
+}
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -162,6 +198,42 @@ fun ChatScreen(onSettings: () -> Unit) {
     val screenSharing = remember(rev) { Store.screenSharingEnabled }
     val label = remember(rev) { Store.modelLabel() }
     var input by remember { mutableStateOf("") }
+    var attachment by remember { mutableStateOf<AgentAttachment?>(null) }
+    var attachmentNotice by remember { mutableStateOf("") }
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {}
+            try {
+                val picked = readAgentAttachment(ctx, uri)
+                attachment = picked
+                Store.pendingAttachmentUri = picked.uri
+                Store.pendingAttachmentMime = picked.mime
+                Store.pendingAttachmentName = picked.name
+                val selected = Store.savedModelOptions().firstOrNull { it.id == Store.model }
+                attachmentNotice = when {
+                    picked.imageB64 != null && selected?.images == false -> "This model does not advertise image input. The photo will not be sent to the AI, but can be shared to WhatsApp."
+                    picked.imageB64 != null -> "Image preview attached. It will be sent with your next message."
+                    picked.textContent != null -> "Text file attached. Its readable text will be sent with your next message."
+                    else -> "File attached. This model integration cannot read this media/document type, but the file can be shared to WhatsApp."
+                }
+            } catch (e: Exception) { attachmentNotice = e.message ?: "Could not attach that file." }
+        }
+    }
+    val cameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) {
+            try {
+                val picked = saveCameraImage(ctx, bitmap)
+                attachment = picked
+                Store.pendingAttachmentUri = picked.uri
+                Store.pendingAttachmentMime = picked.mime
+                Store.pendingAttachmentName = picked.name
+                val selected = Store.savedModelOptions().firstOrNull { it.id == Store.model }
+                attachmentNotice = if (selected?.images == false) "The selected model does not advertise image input. This photo can still be shared to WhatsApp." else "Camera photo attached. It will be sent with your next message."
+            } catch (e: Exception) { attachmentNotice = e.message ?: "Could not attach camera photo." }
+        }
+    }
     var confirmClear by remember { mutableStateOf(false) }
     var callPermissionGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED)
@@ -254,7 +326,22 @@ fun ChatScreen(onSettings: () -> Unit) {
         },
         bottomBar = {
             Surface(tonalElevation = 3.dp, modifier = Modifier.navigationBarsPadding().imePadding()) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                    if (attachment != null) {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.AttachFile, null, tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                                Text(attachment!!.name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                Text(attachmentNotice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                            }
+                            IconButton(onClick = { attachment = null; attachmentNotice = ""; Store.pendingAttachmentUri = ""; Store.pendingAttachmentMime = ""; Store.pendingAttachmentName = "" }) { Icon(Icons.Filled.Close, "Remove attachment") }
+                        }
+                    } else if (attachmentNotice.isNotBlank()) {
+                        Text(attachmentNotice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    Row(verticalAlignment = Alignment.Bottom) {
+                    IconButton(enabled = !running, onClick = { attachmentPicker.launch(arrayOf("*/*")) }) { Icon(Icons.Filled.AttachFile, "Attach photo, video, audio or document") }
+                    IconButton(enabled = !running, onClick = { cameraPicker.launch(null) }) { Icon(Icons.Filled.PhotoCamera, "Take photo") }
                     Column(Modifier.weight(1f)) {
                         OutlinedTextField(
                             value = input,
@@ -292,9 +379,10 @@ fun ChatScreen(onSettings: () -> Unit) {
                         ) { Icon(Icons.Filled.Stop, "Stop") }
                     } else {
                         FilledIconButton(
-                            onClick = { val t = input.trim(); if (t.isNotEmpty()) { input = ""; Agent.start(t) } },
+                            onClick = { val t = input.trim(); if (t.isNotEmpty() || attachment != null) { input = ""; Agent.start(t.ifBlank { "Please inspect the attached file." }, attachment); attachment = null; attachmentNotice = "" } },
                             enabled = input.isNotBlank(),
                         ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+                    }
                     }
                 }
             }
