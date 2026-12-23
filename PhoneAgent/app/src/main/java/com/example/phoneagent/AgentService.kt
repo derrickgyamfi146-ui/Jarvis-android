@@ -635,7 +635,8 @@ class AgentService : AccessibilityService() {
                 val result = startIntent(Intent.createChooser(share, "Share attached file"))
                 delay(700)
                 return if (result == "ok") "Android share sheet opened. Continue by choosing the requested WhatsApp app and contact, then verify the file appears in that chat." else result
-            }\n            "open_camera" -> {
+            }
+            "open_camera" -> {
                 val r = startIntent(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
                 delay(1800)
                 return r
