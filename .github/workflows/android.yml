@@ -1,0 +1,88 @@
+name: Build Phone Agent
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-agent-main
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+      - name: Set up Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+          cache-provider: basic
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Validate Android project and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f PhoneAgent/settings.gradle.kts
+          test -f PhoneAgent/app/build.gradle.kts
+          test -d PhoneAgent/app/src/main
+          java -version
+          gradle --version
+          sdkmanager --version
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Run unit tests
+        run: gradle -p PhoneAgent testDebugUnitTest --no-daemon --stacktrace
+      - name: Run Android lint
+        run: gradle -p PhoneAgent lintDebug --no-daemon --stacktrace
+      - name: Configure optional release signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${KEYSTORE_BASE64:-}" && -n "${KEYSTORE_PASSWORD:-}" && -n "${KEY_ALIAS:-}" && -n "${KEY_PASSWORD:-}" ]]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/phoneagent-release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/phoneagent-release.jks" >> "$GITHUB_ENV"
+            echo "RELEASE_SIGNING=true" >> "$GITHUB_ENV"
+          else
+            echo "RELEASE_SIGNING=false" >> "$GITHUB_ENV"
+          fi
+      - name: Build debug APK
+        run: gradle -p PhoneAgent assembleDebug --no-daemon --stacktrace
+      - name: Build signed release APK
+        if: ${{ env.RELEASE_SIGNING == 'true' }}
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle -p PhoneAgent assembleRelease --no-daemon --stacktrace
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Phone-Agent-debug-APK
+          path: PhoneAgent/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload signed release APK
+        if: ${{ env.RELEASE_SIGNING == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Phone-Agent-release-APK
+          path: PhoneAgent/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
