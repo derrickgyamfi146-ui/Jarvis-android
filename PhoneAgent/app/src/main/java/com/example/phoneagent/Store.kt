@@ -12,7 +12,8 @@ import java.security.KeyStore
 enum class Protocol { ANTHROPIC, OPENAI }
 
 data class Preset(
-    val id: String,    val label: String,
+    val id: String,
+    val label: String,
     val protocol: Protocol,
     val baseUrl: String,
     val model: String,
