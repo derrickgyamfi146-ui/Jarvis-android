@@ -42,9 +42,23 @@ flashlight, volume, whatsapp_reply.
 For phone-control tasks, call the phone_action function. Do not put action objects in plain-text message content. Use open_app with the app's visible name or package name. Never claim an action happened without its actual tool result.
 """.trimIndent()
     private val PHONE_ACTION_TYPES = listOf("click","long_click","tap_xy","type","scroll","swipe","back","home","recents","notifications","quick_settings","wait","open_app","call","set_alarm","set_timer","create_event","open_url","web_search","maps","open_settings","open_gallery","open_camera","share_file","remember","forget","ask_user","done","fail","flashlight","volume","whatsapp_reply")
+    private fun actionProperties(): JSONObject {
+        val o = JSONObject().put("type", JSONObject().put("type", "string").put("enum", JSONArray(PHONE_ACTION_TYPES)))
+        fun add(kind: String, names: String) = names.split(" ").forEach { o.put(it, JSONObject().put("type", kind)) }
+        add("string", "text name summary question reason number direction label title start end location notes url query stream contact message app panel")
+        add("integer", "id x y x1 y1 x2 y2 hour minute")
+        add("number", "seconds level delta")
+        add("boolean", "submit append enabled navigate")
+        o.put("days", JSONObject().put("type", "array").put("items", JSONObject().put("type", "integer")))
+        o.getJSONObject("id").put("description", "Required for click and long_click: the [id] from the current screen")
+        o.getJSONObject("name").put("description", "Required for open_app")
+        o.getJSONObject("summary").put("description", "Required for done: the full reply to show the user")
+        return o
+    }
+
     private fun phoneActionSchema(): JSONObject = JSONObject()
         .put("type", "object")
-        .put("properties", JSONObject().put("type", JSONObject().put("type", "string").put("enum", JSONArray(PHONE_ACTION_TYPES))))
+        .put("properties", actionProperties())
         .put("required", JSONArray().put("type"))
         .put("additionalProperties", true)
 
@@ -231,7 +245,8 @@ For phone-control tasks, call the phone_action function. Do not put action objec
         Diag.log("AI request model=${modelOverride} protocol=${Store.protocol} json=${jsonMode} systemPromptIncluded=${system.isNotBlank()} systemChars=${system.length} systemHash=${system.hashCode()} phoneToolsIncluded=${phoneToolsIncluded} image=${imageB64 != null} imageBytes~=${imageBytes} bodyBytes=${requestBytes}")
         val resp = try {
             http.newCall(req).await()
-        } catch (e: IOException) {            val what = if (e is java.net.SocketTimeoutException) "The AI provider took too long to answer" else "Network problem"
+        } catch (e: IOException) {
+            val what = if (e is java.net.SocketTimeoutException) "The AI provider took too long to answer" else "Network problem"
             throw LlmException("$what (${e.javaClass.simpleName}).", retryable = true)
         }
         resp.use { r ->
