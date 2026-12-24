@@ -403,7 +403,11 @@ object Agent {
             Diag.log("planned action: $type")
 
             if (type == "done") {
-                val s = a.optString("summary").ifBlank { "Task finished." }
+                val s = a.optString("summary").ifBlank {
+                    if (st.actionCount > 0) "Task finished."
+                    else Util.safeChatText(Llm.complete("Reply briefly and directly to the user's message in plain text. No phone action has been performed.", st.task))
+                        .ifBlank { "I couldn't get a clear response. Please try again." }
+                }
                 val unverified = st.history.any { line ->
                     line.contains("UNVERIFIED", true) ||
                     line.contains("not independently confirmed", true) ||
